@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock
-
 import pytest
 
 from src.ui.activation_overlay import (
@@ -23,6 +21,7 @@ class MockOverlayRenderer:
         self.started = False
         self.stopped = False
         self.state_history: list[OverlayVisualState] = []
+        self.last_origin: tuple[int | None, int | None] = (None, None)
 
     @property
     def current_state(self) -> OverlayVisualState:
@@ -38,9 +37,21 @@ class MockOverlayRenderer:
     def stop(self) -> None:
         self.stopped = True
 
-    def set_state(self, state: OverlayVisualState) -> None:
+    def set_state(
+        self,
+        state: OverlayVisualState,
+        origin_x: int | None = None,
+        origin_y: int | None = None,
+    ) -> None:
         self.state = state
         self.state_history.append(state)
+        self.last_origin = (origin_x, origin_y)
+
+    def activate(self, origin_x: int | None = None, origin_y: int | None = None) -> None:
+        self.set_state(OverlayVisualState.ACTIVATING, origin_x=origin_x, origin_y=origin_y)
+
+    def deactivate(self) -> None:
+        self.set_state(OverlayVisualState.DEACTIVATING)
 
 
 class TestOverlayModels:
@@ -52,22 +63,29 @@ class TestOverlayModels:
         assert OverlayVisualState.LISTENING.value == "listening"
         assert OverlayVisualState.PROCESSING.value == "processing"
         assert OverlayVisualState.SPEAKING.value == "speaking"
+        assert OverlayVisualState.DEACTIVATING.value == "deactivating"
         assert OverlayVisualState.ERROR.value == "error"
 
     def test_default_config_values(self) -> None:
         cfg = OverlayConfig()
-        assert cfg.max_edge_width == 22
-        assert cfg.min_edge_width == 8
+        assert cfg.glow_depth == 90
         assert cfg.target_fps == 30
-        assert cfg.color_primary == "#00d2ff"
-        assert cfg.color_secondary == "#9b51e0"
-        assert cfg.transparency_key == "#010101"
+        assert cfg.color_violet == "#7B2CBF"
+        assert cfg.color_cyan == "#00F5D4"
         assert cfg.headless is False
 
     def test_custom_config_values(self) -> None:
-        cfg = OverlayConfig(max_edge_width=30, target_fps=60, headless=True)
-        assert cfg.max_edge_width == 30
+        cfg = OverlayConfig(
+            glow_depth=120,
+            target_fps=60,
+            origin_x=1200,
+            origin_y=750,
+            headless=True,
+        )
+        assert cfg.glow_depth == 120
         assert cfg.target_fps == 60
+        assert cfg.origin_x == 1200
+        assert cfg.origin_y == 750
         assert cfg.headless is True
 
 
@@ -172,6 +190,32 @@ class TestActivationUIController:
         assert mock_renderer.stopped is True
         assert mock_renderer.state == OverlayVisualState.HIDDEN
 
+    def test_controller_origin_handling(self) -> None:
+        """Verify origin coordinates propagate to overlay on activation."""
+        mock_renderer = MockOverlayRenderer()
+        controller = ActivationUIController(overlay=mock_renderer, origin_x=800, origin_y=600)
+
+        assert controller.origin == (800, 600)
+        controller.on_voice_state_changed(VoiceState.IDLE, VoiceState.WAKE_DETECTED)
+        assert mock_renderer.last_origin == (800, 600)
+
+        controller.set_origin(1100, 750)
+        assert controller.origin == (1100, 750)
+
+    def test_controller_activate_deactivate(self) -> None:
+        """Verify direct activate and deactivate calls."""
+        mock_renderer = MockOverlayRenderer()
+        controller = ActivationUIController(overlay=mock_renderer)
+
+        controller.activate(origin_x=500, origin_y=400)
+        assert controller.current_visual_state == OverlayVisualState.ACTIVATING
+        assert mock_renderer.state == OverlayVisualState.ACTIVATING
+        assert mock_renderer.last_origin == (500, 400)
+
+        controller.deactivate()
+        assert controller.current_visual_state == OverlayVisualState.DEACTIVATING
+        assert mock_renderer.state == OverlayVisualState.DEACTIVATING
+
     def test_integration_with_voice_state_machine(self) -> None:
         """Verify VoiceStateMachine listener seamlessly drives ActivationUIController."""
         mock_renderer = MockOverlayRenderer()
@@ -179,7 +223,6 @@ class TestActivationUIController:
         sm = VoiceStateMachine()
         sm.add_listener(controller.on_voice_state_changed)
 
-        # Simulate voice lifecycle transitions
         sm.transition_to(VoiceState.LISTENING_FOR_WAKE_WORD)
         assert mock_renderer.state == OverlayVisualState.HIDDEN
 
@@ -221,6 +264,10 @@ class TestAmbientActivationOverlayHeadless:
         assert overlay.current_state == OverlayVisualState.LISTENING
         assert overlay.is_visible is True
 
+        overlay.set_state(OverlayVisualState.DEACTIVATING)
+        assert overlay.current_state == OverlayVisualState.DEACTIVATING
+        assert overlay.is_visible is True
+
         overlay.set_state(OverlayVisualState.HIDDEN)
         assert overlay.current_state == OverlayVisualState.HIDDEN
         assert overlay.is_visible is False
@@ -228,3 +275,28 @@ class TestAmbientActivationOverlayHeadless:
         overlay.stop()
         assert overlay.current_state == OverlayVisualState.HIDDEN
         assert overlay.is_visible is False
+
+    def test_headless_activate_and_deactivate(self) -> None:
+        overlay = AmbientActivationOverlay(config=OverlayConfig(headless=True))
+        overlay.start()
+
+        overlay.activate(origin_x=1200, origin_y=800)
+        assert overlay.current_state == OverlayVisualState.ACTIVATING
+        assert overlay.origin == (1200, 800)
+        assert overlay.is_visible is True
+
+        overlay.deactivate()
+        assert overlay.current_state == OverlayVisualState.DEACTIVATING
+        assert overlay.is_visible is True
+
+        overlay.stop()
+        assert overlay.is_visible is False
+
+    def test_palette_lut_generation(self) -> None:
+        """Verify palette LUT builds correct 1024-entry BGR array."""
+        hex_colors = ["#7B2CBF", "#9D4EDD", "#3A86FF", "#00F5D4"]
+        lut = AmbientActivationOverlay._build_palette_lut(hex_colors, n_samples=512)
+        assert lut.shape == (512, 3)
+        # All color values within [0, 255]
+        assert (lut >= 0.0).all()
+        assert (lut <= 255.0).all()

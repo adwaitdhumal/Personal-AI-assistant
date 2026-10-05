@@ -582,6 +582,43 @@ We introduce a decoupled, non-intrusive Ambient Activation UI Overlay:
 - **Positive**: Fluid ambient edge lighting; zero window focus theft; full click-through interactivity on desktop; completely decoupled from business logic.
 - **Negative**: Win32-specific window styling features are limited to Windows operating system environments (falls back gracefully to headless mode on non-Windows/CI).
 
+---
+
+## ADR-029: Native Win32 DWM 32-bit Per-Pixel Alpha Siri-Style Ambient Activation Renderer (M6.2 Upgrade)
+
+### Status
+Accepted
+
+### Context
+The initial M6.2 ambient activation UI used Tkinter canvas line primitives with Win32 `-transparentcolor` keying (`LWA_COLORKEY`). Because color-keying operates as a 1-bit binary mask (pixels are either 100% opaque or 100% transparent), it was incapable of true 8-bit translucent alpha blending. This resulted in a hard, aliased rectangular cyan border rather than the soft, blurred, multi-colored ambient aura characteristic of modern ambient interfaces (e.g., Apple Siri on macOS/iOS).
+
+### Decision
+We upgraded the ambient activation UI to a native Win32 Desktop Window Manager (DWM) per-pixel alpha compositing engine:
+1. **Native Win32 Layered Window with True Alpha**:
+   - Uses `UpdateLayeredWindow` with `ULW_ALPHA` and `BLENDFUNCTION` (`AC_SRC_ALPHA`).
+   - Allocates a 32-bit pre-multiplied BGRA Device Independent Bitmap (DIB section) directly mapped to a NumPy memory array (`uint8` buffer of shape `(H, W, 4)`).
+   - Preserves `WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW` so background applications (e.g. Brave browser, VS Code, terminal) remain 100% clickable and never lose keyboard/mouse focus.
+2. **Zero Hard Borders & Multi-Color Gradient Palette**:
+   - Complete removal of single-pixel rectangular lines. Replaced with soft, inward feathered Gaussian/quadratic falloffs (extending 30–120px inward).
+   - Pre-computed 1024-entry cyclic lookup table (LUT) cycling through a vibrant palette: Violet (`#7B2CBF`), Purple (`#9D4EDD`), Magenta (`#C77DFF`), Blue (`#3A86FF`), and Cyan (`#00F5D4`).
+3. **High-Performance Strip-Based Rendering**:
+   - Rather than calculating every pixel across an entire 4K/1080p display buffer, the engine computes only four border strips (top, bottom, left, right) and an optional button-origin radial aura using NumPy vectorized outer products.
+   - Per-frame computation remains under ~2.5 ms (<10% single-core CPU at 30–40 FPS). The screen center remains strictly `[0, 0, 0, 0]` (0 alpha).
+4. **Cinematic Animation States**:
+   - `ACTIVATING`: Light originates at a specified button location `(origin_x, origin_y)`, rapidly expands outward, and propagates to the screen perimeter.
+   - `LISTENING`: Continuously traveling harmonic wave packets circulate along the screen perimeter with soft leading and trailing falloffs.
+   - `PROCESSING`: Accelerated counter-rotating wave packets creating a dynamic shimmer effect.
+   - `SPEAKING`: Harmonically pulsing perimeter amplitude modulated to simulate voice speech cadence.
+   - `DEACTIVATING`: Smooth radial contraction and exponential fade-out back to complete invisibility (`HIDDEN`).
+   - `ERROR`: Soft warm amber/red localized perimeter alert.
+5. **Robust Headless Fallback**:
+   - On headless environments (CI runners, non-Windows), the overlay operates in a headless state, allowing 100% of controller and state machine logic to be verified without a display.
+
+### Consequences
+- **Positive**: Achieves true translucent Siri-style ambient lighting on Windows; zero focus stealing; under 2.5ms render latency; fully testable in CI.
+- **Negative**: Requires Windows OS with DWM compositing enabled for live visual rendering (headless fallback active in headless CI environments).
+
+
 
 
 

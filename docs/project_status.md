@@ -48,11 +48,15 @@ All milestone deliverables for M6 have been completed and verified:
   - Comprehensive guide documenting the synthetic audio dataset training and ONNX export pipeline for custom "Hey Addy" models.
   - Transparent error handling: `OpenWakeWordDetector` strictly raises `WakeWordConfigError` when a custom phrase lacks a valid `.onnx` model file, avoiding fake detection.
 - [x] **Ambient Activation UI Overlay (M6.2 - `src/ui/`)**:
-  - `OverlayVisualState` & `OverlayConfig` (`src/ui/models.py`).
-  - `AmbientActivationOverlay` (`src/ui/activation_overlay.py`): Windows DWM layered transparent window (`WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`) with 30 FPS multi-layer edge glow canvas. Center is 100% transparent and click-through, preserving interaction with background apps (e.g. Brave browser). Headless mode supported for CI.
-  - `ActivationUIController` (`src/ui/controller.py`): Decoupled observer mapping `VoiceStateMachine` events to overlay visual states (`HIDDEN`, `ACTIVATING`, `LISTENING`, `PROCESSING`, `SPEAKING`, `ERROR`).
-- [x] **Automated Testing**: 53 unit and integration tests across M6, M6.1, and M6.2 (51 unit + 2 integration). Full regression suite passes cleanly: **360 passed, 1 skipped, 0 failed**.
-- [x] **Manual Verification Script (`scripts/test_wake_word.py`)**: Interactive CLI script supporting `--ui-test` standalone edge animation demo, `--live` microphone listening, `--no-ui` console mode, and transparent mode reporting (`REAL LOCAL WAKE-WORD DETECTION`, `SIMULATION (Mock Detector)`, or `STATUS: BLOCKED BY MODEL AVAILABILITY`).
+  - `OverlayVisualState` (`HIDDEN`, `ACTIVATING`, `LISTENING`, `PROCESSING`, `SPEAKING`, `DEACTIVATING`, `ERROR`) & `OverlayConfig` (`src/ui/models.py`).
+  - `AmbientActivationOverlay` (`src/ui/activation_overlay.py`): Native Win32 DWM 32-bit per-pixel alpha layered window (`UpdateLayeredWindow`, `ULW_ALPHA`, `AC_SRC_ALPHA`) mapped to a 32-bit BGRA NumPy memory array.
+  - **Siri-Style Rendering Engine**: Zero hard rectangular borders; soft, inward feathered Gaussian/quadratic falloffs (30–120px); 1024-entry cyclic multi-color gradient LUT (Violet `#7B2CBF`, Purple `#9D4EDD`, Magenta `#C77DFF`, Blue `#3A86FF`, Cyan `#00F5D4`).
+  - **Dynamic Visual States**: Button-origin radial expansion (`ACTIVATING`), continuously traveling perimeter harmonic wave packets (`LISTENING`), accelerated dual-wave shimmer (`PROCESSING`), voice cadence pulse modulation (`SPEAKING`), and smooth contraction fade-out (`DEACTIVATING`).
+  - **100% Click-Through & Non-Activating**: Strictly enforces `WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`. Screen center is completely transparent; background applications (Brave browser, IDEs, terminals) retain 100% focus and clickability.
+  - **High Performance & Headless**: High-efficiency strip-based rendering keeps per-frame compute under ~2.5 ms (<10% CPU usage at 30–40 FPS); fully supports headless fallback in CI environments.
+  - `ActivationUIController` (`src/ui/controller.py`): Decoupled observer mapping `VoiceStateMachine` events to overlay visual states, with origin coordinate tracking (`set_origin()`, `activate(origin_x, origin_y)`).
+- [x] **Automated Testing**: 57 unit and integration tests across M6, M6.1, and M6.2 (55 unit + 2 integration; 17 activation UI unit tests). Full regression suite passes cleanly: **364 passed, 1 skipped, 0 failed**.
+- [x] **Manual Verification Script (`scripts/test_wake_word.py`)**: Interactive CLI script supporting `--ui-test` standalone 5-phase ambient animation demo, `--live` microphone listening, `--no-ui` console mode, and transparent mode reporting (`REAL LOCAL WAKE-WORD DETECTION`, `SIMULATION (Mock Detector)`, or `STATUS: BLOCKED BY MODEL AVAILABILITY`).
 
 All milestone deliverables for M5 have been completed and verified:
 

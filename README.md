@@ -27,8 +27,8 @@ The core project supports:
   - Explicit `VoiceStateMachine` managing full voice lifecycle (`IDLE`, `LISTENING_FOR_WAKE_WORD`, `WAKE_DETECTED`, `LISTENING_FOR_COMMAND`, `PROCESSING`, `SPEAKING`, `STOPPING`, `ERROR`).
   - Self-activation prevention via post-speech acoustic cooldown.
   - High-accuracy Speech-to-Text (STT) and low-latency Text-to-Speech (TTS) with local Windows SAPI fallback.
-  - **Ambient Activation UI Overlay**: Windows DWM borderless transparent glowing edge overlay with 100% click-through center. Underneath applications (such as Brave browser or IDEs) retain full keyboard and mouse interactivity without focus loss.
-  - Decoupled `ActivationUIController` observer mapping state machine transitions to visual edge animations (`ACTIVATING`, `LISTENING`, `PROCESSING`, `SPEAKING`, `ERROR`, `HIDDEN`).
+  - **Siri-Style Ambient Activation UI**: Native Win32 Desktop Window Manager (DWM) 32-bit per-pixel alpha layered overlay (`UpdateLayeredWindow`, `ULW_ALPHA`). Soft, blurred multi-color glow (Violet, Purple, Magenta, Blue, Cyan) without hard rectangular borders. Button-origin light expansion, traveling perimeter harmonic waves, speech pulse modulation, and smooth deactivation contraction. Screen center is 100% transparent and physically click-through (`WS_EX_TRANSPARENT | WS_EX_NOACTIVATE`), preserving interaction with background apps (Brave browser, IDEs, terminals).
+  - Decoupled `ActivationUIController` observer mapping state machine transitions to visual states (`ACTIVATING`, `LISTENING`, `PROCESSING`, `SPEAKING`, `DEACTIVATING`, `ERROR`, `HIDDEN`).
 - **Safe Tool Execution & Controlled PC Actions**:
   - `get_system_info`: Real-time CPU, RAM, disk, and Windows OS metrics.
   - `open_application`: Safe launching of approved desktop applications (Chrome, Notepad, VS Code, Calc, Explorer) via strict whitelist without shell execution.
