@@ -1,0 +1,128 @@
+"""Typed application settings with layered configuration.
+
+Loading priority (highest wins):
+    1. Environment variables
+    2. .env file
+    3. Defaults defined here
+
+All settings are frozen (immutable) after construction.
+"""
+
+from __future__ import annotations
+
+import os
+from enum import Enum
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Environment(str, Enum):
+    """Application environment."""
+
+    DEVELOPMENT = "development"
+    STAGING = "staging"
+    PRODUCTION = "production"
+
+
+class LoggingSettings(BaseSettings):
+    """Logging configuration."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="LOG_",
+        frozen=True,
+    )
+
+    level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
+    format: Literal["json", "console"] = "console"
+
+    @field_validator("level", mode="before")
+    @classmethod
+    def _normalize_level(cls, v: str) -> str:
+        if isinstance(v, str):
+            return v.upper()
+        return v
+
+
+class LLMSettings(BaseSettings):
+    """LLM provider configuration.
+
+    These fields are optional in M0 — no provider is implemented yet.
+    The structure is established so M1 can populate it without refactoring.
+    """
+
+    model_config = SettingsConfigDict(
+        env_prefix="LLM_",
+        frozen=True,
+    )
+
+    provider: str = ""
+    model: str = ""
+    api_key: str = ""
+    temperature: float = Field(default=0.7, ge=0.0, le=2.0)
+    max_tokens: int = Field(default=4096, ge=1, le=128_000)
+
+
+class AppSettings(BaseSettings):
+    """Root application settings.
+
+    Aggregates all sub-setting groups. Loaded once via ``get_settings()``
+    and cached for the lifetime of the process.
+    """
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        frozen=True,
+        extra="ignore",
+    )
+
+    # --- Application ---
+    app_name: str = "PersonalAIAssistant"
+    app_env: Environment = Environment.DEVELOPMENT
+    app_debug: bool = False
+
+    # --- Sub-settings (constructed from their own env prefixes) ---
+    logging: LoggingSettings = Field(default_factory=LoggingSettings)
+    llm: LLMSettings = Field(default_factory=LLMSettings)
+
+    @field_validator("app_env", mode="before")
+    @classmethod
+    def _normalize_env(cls, v: str) -> str:
+        if isinstance(v, str):
+            return v.lower()
+        return v
+
+    @property
+    def is_development(self) -> bool:
+        return self.app_env == Environment.DEVELOPMENT
+
+    @property
+    def is_production(self) -> bool:
+        return self.app_env == Environment.PRODUCTION
+
+
+def get_settings() -> AppSettings:
+    """Return the cached application settings singleton.
+
+    The settings are constructed once on first call and reused thereafter.
+    To reset (primarily for testing), call ``clear_settings_cache()``.
+    """
+    return _get_settings_cached()
+
+
+def clear_settings_cache() -> None:
+    """Clear the cached settings instance.
+
+    Intended for test teardown so that each test can configure its own
+    environment variables and get a fresh ``AppSettings`` instance.
+    """
+    _get_settings_cached.cache_clear()
+
+
+@lru_cache(maxsize=1)
+def _get_settings_cached() -> AppSettings:
+    """Internal cached constructor."""
+    return AppSettings()
