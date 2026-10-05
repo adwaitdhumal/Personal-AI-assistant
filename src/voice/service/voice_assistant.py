@@ -241,6 +241,12 @@ class VoiceAssistant:
 
         return result
 
+    async def _generate_in_memory_stream(self) -> AsyncIterator[AudioData]:
+        """Generate simulated silence chunks when no physical recorder is attached."""
+        while True:
+            await asyncio.sleep(0.005)
+            yield AudioData.from_pcm(b"\x00\x00" * 1280)
+
     async def listen_for_wake_word(
         self,
         audio_stream: AsyncIterator[AudioData] | None = None,
@@ -278,11 +284,8 @@ class VoiceAssistant:
             stream = audio_stream
         elif self._recorder is not None:
             stream = self._recorder.stream_chunks(chunk_duration=0.1)
-        elif self._wake_detector is not None:
-            stream = self._generate_in_memory_stream()
         else:
-            self._state_machine.transition_to(VoiceState.IDLE, reason="no_audio_source")
-            raise AudioDeviceError("No audio stream or AudioRecorder provided for wake word listening.")
+            stream = self._generate_in_memory_stream()
 
         async def _detection_loop() -> WakeDetectionResult:
             try:
@@ -418,15 +421,8 @@ class VoiceAssistant:
 
         return turn_result
 
-    async def _generate_in_memory_stream(self) -> AsyncIterator[AudioData]:
-        """Generate in-memory audio chunks when running without a physical microphone."""
-        while True:
-            yield AudioData.from_pcm(b"\x00\x00" * 1280)
-            await asyncio.sleep(0.01)
-
     async def run_hands_free(
         self,
-        audio_stream: AsyncIterator[AudioData] | None = None,
         stop_event: asyncio.Event | None = None,
         max_turns: int | None = None,
         command_duration: float = 5.0,
@@ -437,7 +433,6 @@ class VoiceAssistant:
         listening continuously until cancelled or stop_event is set.
 
         Args:
-            audio_stream: Optional explicit stream of AudioData chunks.
             stop_event: Optional asyncio.Event to trigger loop termination.
             max_turns: Optional limit on completed turns (useful for tests).
             command_duration: Duration to record commands in seconds.
@@ -458,7 +453,6 @@ class VoiceAssistant:
 
                 try:
                     result = await self.listen_for_wake_word_and_respond(
-                        audio_stream=audio_stream,
                         command_duration=command_duration,
                     )
                     turns_completed += 1
@@ -467,18 +461,17 @@ class VoiceAssistant:
                 except asyncio.CancelledError:
                     raise
                 except Exception as e:
-                    self._logger.warning("hands_free_turn_error", error=str(e))
+                    consecutive_errors += 1
+                    self._logger.warning("hands_free_turn_error", error=str(e), consecutive_errors=consecutive_errors)
                     if self._state_machine.current_state != VoiceState.IDLE:
                         self._state_machine.force_state(
                             VoiceState.IDLE,
                             reason=f"hands_free_error_recovery: {e}",
                         )
-                    consecutive_errors += 1
-                    if consecutive_errors >= 5:
-                        raise WakeWordError(
-                            f"Hands-free loop aborted after multiple consecutive failures: {e}"
-                        ) from e
-                    await asyncio.sleep(0.05)
+                    if max_turns is not None and consecutive_errors >= 3:
+                        self._logger.error("max_consecutive_hands_free_errors_reached", count=consecutive_errors)
+                        break
+                    await asyncio.sleep(0.5)
 
         except asyncio.CancelledError:
             self._logger.info("hands_free_loop_cancelled")

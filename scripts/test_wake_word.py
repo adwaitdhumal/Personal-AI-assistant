@@ -146,10 +146,13 @@ async def run_simulated_hands_free_test() -> None:
 async def run_live_hands_free_test(max_turns: int = 1) -> None:
     settings = get_settings()
     print("\n[1] Initializing Live Audio & Wake Word Detection...")
-    print(f"    Configured Provider: {settings.wake_word.detector}")
+    print(f"    Configured Detector: {settings.wake_word.detector}")
     print(f"    Wake Phrase:         '{settings.wake_word.phrase}'")
-    print(f"    Threshold:           {settings.wake_word.threshold}")
+    print(f"    Sensitivity:         {settings.wake_word.sensitivity}")
+    print(f"    Model Path:          {settings.wake_word.model_path or '(None)'}")
+    print(f"    Cooldown:            {settings.wake_word.cooldown_seconds}s")
 
+    # Audio Hardware Discovery
     device_mgr = AudioDeviceManager()
     default_in = device_mgr.get_default_input_device()
     default_out = device_mgr.get_default_output_device()
@@ -158,22 +161,67 @@ async def run_live_hands_free_test(max_turns: int = 1) -> None:
         print("  [x] Missing input or output audio device. Aborting live test.")
         return
 
-    print(f"    Input Device:  {default_in.name}")
-    print(f"    Output Device: {default_out.name}")
+    print(f"    Input Device:        {default_in.name}")
+    print(f"    Output Device:       {default_out.name}")
 
-    recorder = AudioRecorder(device_manager=device_mgr)
-    player = AudioPlayer(device_manager=device_mgr)
+    # Inspect detector configuration honestly
+    is_mock = settings.wake_word.detector.lower().strip() == "mock"
 
-    # Attempt to build configured detector
-    try:
-        detector = create_wake_word_detector(settings.wake_word.detector)
-    except Exception as exc:
-        print(f"  [!] Could not initialize '{settings.wake_word.detector}': {exc}")
-        print("      Falling back to MockWakeWordDetector for testing.")
+    if is_mock:
+        print("\n" + "-" * 70)
+        print("  [NOTICE: MOCK SIMULATION DETECTOR ACTIVE]")
+        print("  WAKE_WORD_DETECTOR is configured as 'mock'.")
+        print("  - Microphone hardware will record ambient chunks to test audio flow.")
+        print("  - Wake detection is SIMULATED (triggers after 25 frames / ~2.0s).")
+        print("  - This is NOT real local neural wake-word inference.")
+        print()
+        print("  REQUIREMENTS FOR GENUINE 'HEY ADDY' LOCAL DETECTION:")
+        print("  1. openWakeWord does NOT provide pre-trained weights for 'Hey Addy'.")
+        print("  2. A custom-trained .onnx model is required (e.g. models/hey_addy.onnx).")
+        print("  3. Set WAKE_WORD_DETECTOR=openwakeword and WAKE_WORD_MODEL_PATH in .env.")
+        print("  4. Passive wake-word listening remains 100% local (no cloud STT bypass).")
+        print("-" * 70)
         detector = MockWakeWordDetector(
             phrase=settings.wake_word.phrase,
-            detect_after_n_chunks=10,
+            detect_after_n_chunks=25,  # Trigger after ~2s of live audio
         )
+    else:
+        try:
+            detector = create_wake_word_detector(settings.wake_word)
+            if not detector.is_available:
+                print("\n" + "=" * 70)
+                print(f"  [ERROR] Detector '{settings.wake_word.detector}' is unavailable for '{settings.wake_word.phrase}'.")
+                print()
+                print("  ARCHITECTURAL REASON:")
+                print("  openWakeWord does not bundle pre-trained weights for 'Hey Addy'.")
+                print("  Actual 'Hey Addy' detection requires an explicit trained .onnx model.")
+                print("  Passive listening must remain 100% local; cloud STT is not permitted as a substitute.")
+                print()
+                print("  HOW TO RESOLVE:")
+                print("  1. Train a custom 'Hey Addy' model using openWakeWord's synthetic dataset pipeline.")
+                print("  2. Place the resulting .onnx model file in the repository (e.g. models/hey_addy.onnx).")
+                print("  3. Set WAKE_WORD_MODEL_PATH=models/hey_addy.onnx in your .env file.")
+                print("=" * 70)
+                return
+            print(f"  [+] Initialized genuine local detector: {type(detector).__name__}")
+        except Exception as exc:
+            print("\n" + "=" * 70)
+            print(f"  [ERROR] Cannot initialize detector '{settings.wake_word.detector}': {exc}")
+            print()
+            print("  ARCHITECTURAL REASON:")
+            print("  openWakeWord does not bundle pre-trained weights for 'Hey Addy'.")
+            print("  Actual 'Hey Addy' detection requires an explicit trained .onnx model.")
+            print("  Passive listening must remain local; cloud STT is not permitted as a substitute.")
+            print()
+            print("  HOW TO RESOLVE:")
+            print("  1. Train a custom 'Hey Addy' model with openWakeWord synthetic pipeline.")
+            print("  2. Place model at: models/hey_addy.onnx")
+            print("  3. Set WAKE_WORD_MODEL_PATH=models/hey_addy.onnx in .env")
+            print("=" * 70)
+            return
+
+    recorder = AudioRecorder(device=default_in.id)
+    player = AudioPlayer(device=default_out.id)
 
     state_machine = VoiceStateMachine()
     state_machine.add_listener(
@@ -197,9 +245,14 @@ async def run_live_hands_free_test(max_turns: int = 1) -> None:
         activation_cooldown=settings.wake_word.cooldown_seconds,
     )
 
-    print(f"\n[2] Listening for wake word (Max {max_turns} turn(s))... Press Ctrl+C to stop.")
+    mode_label = "SIMULATED (Mock)" if is_mock else "GENUINE (Local Neural)"
+    print(f"\n[2] Listening for wake word [{mode_label}] (Max {max_turns} turn(s))... Press Ctrl+C to stop.")
     try:
-        await assistant.run_hands_free(max_turns=max_turns)
+        async for turn in assistant.run_hands_free(max_turns=max_turns):
+            print("\n    [TURN COMPLETED]")
+            print(f"    Transcription: '{turn.transcription}'")
+            print(f"    Response:      '{turn.response_text}'")
+            print(f"    Success:       {turn.success}")
     except (asyncio.CancelledError, KeyboardInterrupt):
         print("\n[!] Stopped by user.")
     print("\n[+] Live test finished.")

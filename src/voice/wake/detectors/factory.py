@@ -12,13 +12,13 @@ from src.voice.wake.interfaces.models import WakeWordConfig
 
 
 def create_wake_word_detector(
-    settings: WakeWordSettings | None = None,
+    settings: WakeWordSettings | str | None = None,
     **kwargs: Any,
 ) -> WakeWordDetector:
     """Create a WakeWordDetector instance based on configuration.
 
     Args:
-        settings: Optional WakeWordSettings instance. If omitted, loaded from get_settings().
+        settings: Optional WakeWordSettings instance or detector name string. If omitted, loaded from get_settings().
         **kwargs: Overrides for detector parameters (e.g. phrase, detect_after_n_chunks, model_path).
 
     Returns:
@@ -27,10 +27,14 @@ def create_wake_word_detector(
     Raises:
         ValueError: If an unsupported detector name is specified.
     """
-    if settings is None:
+    if isinstance(settings, str):
+        detector_type = settings.lower().strip()
         settings = get_settings().wake_word
-
-    detector_type = kwargs.get("detector", settings.detector).lower().strip()
+    elif settings is None:
+        settings = get_settings().wake_word
+        detector_type = kwargs.get("detector", settings.detector).lower().strip()
+    else:
+        detector_type = kwargs.get("detector", settings.detector).lower().strip()
     phrase = kwargs.get("phrase", settings.phrase)
     sensitivity = kwargs.get("sensitivity", settings.sensitivity)
     cooldown = kwargs.get("cooldown_seconds", settings.cooldown_seconds)
