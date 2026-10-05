@@ -15,38 +15,48 @@ The assistant architecture is governed by four primary design pillars:
 
 ---
 
-## Current Architecture (M0)
+## Current Architecture (M1 Status)
 
-Milestone M0 establishes the repository foundation, core configuration primitives, logging infrastructure, and provider interface contracts:
+With Milestone M1 complete, the architecture implements the core application layer:
 
 ```text
-+-------------------------------------------------------------+
-|                     src/config/settings.py                  |
-|  - AppSettings, LoggingSettings, LLMSettings                |
-|  - Layered resolution: Env Vars -> .env file -> Defaults    |
-|  - Frozen (immutable) Pydantic models with lru_cache        |
-+-------------------------------------------------------------+
-                              |
-                              v
-+-------------------------------------------------------------+
-|                     src/config/logging.py                   |
-|  - structlog integration with stdlib logging bridge         |
-|  - Console mode (colored, human-readable) for development    |
-|  - JSON mode (structured, machine-readable) for production   |
-+-------------------------------------------------------------+
-                              |
-                              v
-+-------------------------------------------------------------+
-|                 src/llm/interfaces/provider.py              |
-|  - LLMProvider Protocol (structural subtyping)              |
-|  - Async-first signatures (complete, complete_stream)       |
-|  - Validated data models (Message, LLMResponse, Chunk)      |
-+-------------------------------------------------------------+
+                                  User Input (Text)
+                                         |
+                                         v
++---------------------------------------------------------------------------------+
+|                       src/agent/orchestrator/orchestrator.py                    |
+|  - AgentOrchestrator: coordinates input, history, model, and streaming tokens   |
+|  - Input validation, domain exception handling, and structured observability    |
++---------------------------------------------------------------------------------+
+                         |                               |
+                         v                               v
++------------------------------------+   +----------------------------------------+
+| src/agent/context/conversation.py  |   |    src/llm/providers/factory.py        |
+|  - ConversationContext             |   |     - create_llm_provider(settings)    |
+|  - Ordered message history         |   +----------------------------------------+
+|  - System prompt management        |                   |
+|  - Sliding-window pruning          |                   v
++------------------------------------+   +----------------------------------------+
+                                         | src/llm/providers/openai_provider.py   |
+                                         |  - OpenAIProvider (AsyncOpenAI client) |
+                                         |  - Streaming & unary token delivery    |
+                                         |  - SDK-to-Domain exception translation |
+                                         +----------------------------------------+
+                                                         |
+                                                         v
+                                         +----------------------------------------+
+                                         |    src/llm/interfaces/exceptions.py    |
+                                         |     - LLMError, LLMProviderError,      |
+                                         |       LLMAuthenticationError, etc.     |
+                                         +----------------------------------------+
 ```
 
 - **Configuration (`src/config/settings.py`)**: Built on `pydantic-settings` with type safety, value constraints, and immutable models.
 - **Structured Logging (`src/config/logging.py`)**: Configured via `structlog` to provide structured contextual key-value logging for traceability.
 - **Provider Protocol (`src/llm/interfaces/provider.py`)**: Defines structural subtyping contracts (`LLMProvider`) that require zero inheritance and support asynchronous token streaming.
+- **LLM Domain Exceptions (`src/llm/interfaces/exceptions.py`)**: Isolates the orchestrator from SDK vendor exceptions.
+- **Conversation Context (`src/agent/context/conversation.py`)**: Decoupled message history management with sliding-window capacity control.
+- **Agent Orchestrator (`src/agent/orchestrator/orchestrator.py`)**: Application coordinator for conversational text interactions.
 
 ---
 

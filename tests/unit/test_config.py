@@ -84,6 +84,16 @@ class TestLLMSettings:
         with pytest.raises(Exception):
             LLMSettings()
 
+    def test_timeout_from_env(self, clean_env: pytest.MonkeyPatch) -> None:
+        clean_env.setenv("LLM_TIMEOUT", "60.0")
+        settings = LLMSettings()
+        assert settings.timeout == 60.0
+
+    def test_base_url_from_env(self, clean_env: pytest.MonkeyPatch) -> None:
+        clean_env.setenv("LLM_BASE_URL", "https://api.groq.com/openai/v1")
+        settings = LLMSettings()
+        assert settings.base_url == "https://api.groq.com/openai/v1"
+
     def test_frozen(self, clean_env: pytest.MonkeyPatch) -> None:
         settings = LLMSettings()
         with pytest.raises(Exception):

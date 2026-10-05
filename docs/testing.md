@@ -33,13 +33,19 @@ The test suite is organized into three distinct tiers:
 
 ```text
 tests/
-├── conftest.py          # Global fixtures (environment sanitization, cache resets)
-├── unit/                # Fast, isolated unit tests with zero external dependencies
-│   ├── __init__.py
-│   ├── test_config.py   # Settings loading, validation, and immutability tests
-│   └── test_logging.py  # Structured logger configuration and handler tests
-├── integration/         # Multi-component and provider integration tests (M1+)
-└── manual/              # Documented manual test procedures (GUI, hardware audio)
+├── conftest.py                     # Global fixtures (environment sanitization, cache resets)
+├── unit/                           # Fast, isolated unit tests with zero external dependencies
+│   ├── test_config.py              # Settings loading, validation, and immutability tests
+│   ├── test_logging.py             # Structured logger configuration and handler tests
+│   ├── test_llm_interfaces.py      # Models, serialization, and LLMProvider Protocol tests
+│   ├── test_llm_exceptions.py      # LLM domain exception hierarchy tests
+│   ├── test_conversation_context.py# Multi-turn history, pruning, and system prompts
+│   ├── test_openai_provider.py     # OpenAIProvider with mocked AsyncOpenAI client
+│   ├── test_provider_factory.py    # LLM provider factory tests
+│   └── test_orchestrator.py        # AgentOrchestrator conversation flow & streaming
+├── integration/                    # Multi-component and pipeline integration tests
+│   └── test_assistant_e2e.py       # Full conversational pipeline integration test
+└── manual/                         # Documented manual test procedures and scripts
 ```
 
 - **`tests/unit/`**: Verifies discrete functions, models, and classes in isolation. Unit tests must run in milliseconds and never execute live network requests or launch external processes.

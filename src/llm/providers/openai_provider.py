@@ -1,0 +1,241 @@
+"""OpenAI LLM provider implementation.
+
+Implements the LLMProvider protocol using the official AsyncOpenAI client.
+Supports OpenAI models and any OpenAI-compatible endpoints via `base_url`.
+Translates vendor-specific exceptions into domain LLMError exceptions.
+"""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from typing import Any
+
+import openai
+from openai import AsyncOpenAI
+
+from src.llm.interfaces.exceptions import (
+    LLMAuthenticationError,
+    LLMConnectionError,
+    LLMProviderError,
+    LLMRateLimitError,
+    LLMTimeoutError,
+)
+from src.llm.interfaces.models import (
+    LLMResponse,
+    LLMResponseChunk,
+    Message,
+    TokenUsage,
+)
+
+
+class OpenAIProvider:
+    """Concrete LLMProvider implementing OpenAI API integration."""
+
+    def __init__(
+        self,
+        api_key: str = "",
+        model: str = "gpt-4o-mini",
+        base_url: str | None = None,
+        timeout: float = 30.0,
+        temperature: float = 0.7,
+        max_tokens: int = 4096,
+        client: AsyncOpenAI | None = None,
+    ) -> None:
+        self._model = model or "gpt-4o-mini"
+        self._temperature = temperature
+        self._max_tokens = max_tokens
+        self._timeout = timeout
+        self._base_url = base_url
+
+        if client is not None:
+            self._client = client
+        else:
+            if not api_key or not api_key.strip():
+                raise LLMAuthenticationError(
+                    "OpenAI API key is required but was not provided.",
+                    provider=self.provider_name,
+                    status_code=401,
+                )
+            self._client = AsyncOpenAI(
+                api_key=api_key,
+                base_url=base_url,
+                timeout=timeout,
+            )
+
+    @property
+    def provider_name(self) -> str:
+        """Human-readable provider identifier."""
+        return "openai"
+
+    @property
+    def model_name(self) -> str:
+        """Default model configured for this provider."""
+        return self._model
+
+    def _format_messages(self, messages: list[Message]) -> list[dict[str, Any]]:
+        """Convert domain Message models to the wire format expected by OpenAI."""
+        formatted: list[dict[str, Any]] = []
+        for msg in messages:
+            entry: dict[str, Any] = {
+                "role": msg.role.value,
+                "content": msg.content,
+            }
+            if msg.name:
+                entry["name"] = msg.name
+            formatted.append(entry)
+        return formatted
+
+    async def complete(
+        self,
+        messages: list[Message],
+        **kwargs: object,
+    ) -> LLMResponse:
+        """Send a list of messages and return a full LLMResponse.
+
+        Raises:
+            LLMAuthenticationError: When credentials are invalid or unauthorized.
+            LLMRateLimitError: When quota or rate limits are reached.
+            LLMTimeoutError: When the request exceeds the timeout threshold.
+            LLMConnectionError: When a network connection cannot be established.
+            LLMProviderError: On any other API or provider failure.
+        """
+        request_params: dict[str, Any] = {
+            "model": kwargs.pop("model", self._model),
+            "temperature": kwargs.pop("temperature", self._temperature),
+            "max_tokens": kwargs.pop("max_tokens", self._max_tokens),
+            "messages": self._format_messages(messages),
+            "stream": False,
+            **kwargs,
+        }
+
+        try:
+            response = await self._client.chat.completions.create(**request_params)
+        except openai.AuthenticationError as e:
+            raise LLMAuthenticationError(
+                str(e),
+                provider=self.provider_name,
+                status_code=getattr(e, "status_code", 401),
+            ) from e
+        except openai.RateLimitError as e:
+            raise LLMRateLimitError(
+                str(e),
+                provider=self.provider_name,
+                status_code=getattr(e, "status_code", 429),
+            ) from e
+        except openai.APITimeoutError as e:
+            raise LLMTimeoutError(
+                str(e),
+                provider=self.provider_name,
+            ) from e
+        except openai.APIConnectionError as e:
+            raise LLMConnectionError(
+                str(e),
+                provider=self.provider_name,
+            ) from e
+        except openai.APIError as e:
+            raise LLMProviderError(
+                str(e),
+                provider=self.provider_name,
+                status_code=getattr(e, "status_code", None),
+            ) from e
+        except Exception as e:
+            raise LLMProviderError(
+                f"Unexpected error in {self.provider_name}: {e}",
+                provider=self.provider_name,
+            ) from e
+
+        choice = response.choices[0] if response.choices else None
+        content = choice.message.content or "" if choice else ""
+        finish_reason = choice.finish_reason or "" if choice else ""
+
+        usage = TokenUsage()
+        if response.usage:
+            usage = TokenUsage(
+                prompt_tokens=response.usage.prompt_tokens,
+                completion_tokens=response.usage.completion_tokens,
+            )
+
+        return LLMResponse(
+            content=content,
+            model=response.model or self._model,
+            usage=usage,
+            finish_reason=finish_reason,
+        )
+
+    async def complete_stream(
+        self,
+        messages: list[Message],
+        **kwargs: object,
+    ) -> AsyncIterator[LLMResponseChunk]:
+        """Stream chunks from OpenAI as tokens are generated."""
+        request_params: dict[str, Any] = {
+            "model": kwargs.pop("model", self._model),
+            "temperature": kwargs.pop("temperature", self._temperature),
+            "max_tokens": kwargs.pop("max_tokens", self._max_tokens),
+            "messages": self._format_messages(messages),
+            "stream": True,
+            **kwargs,
+        }
+
+        try:
+            stream = await self._client.chat.completions.create(**request_params)
+        except openai.AuthenticationError as e:
+            raise LLMAuthenticationError(
+                str(e),
+                provider=self.provider_name,
+                status_code=getattr(e, "status_code", 401),
+            ) from e
+        except openai.RateLimitError as e:
+            raise LLMRateLimitError(
+                str(e),
+                provider=self.provider_name,
+                status_code=getattr(e, "status_code", 429),
+            ) from e
+        except openai.APITimeoutError as e:
+            raise LLMTimeoutError(
+                str(e),
+                provider=self.provider_name,
+            ) from e
+        except openai.APIConnectionError as e:
+            raise LLMConnectionError(
+                str(e),
+                provider=self.provider_name,
+            ) from e
+        except openai.APIError as e:
+            raise LLMProviderError(
+                str(e),
+                provider=self.provider_name,
+                status_code=getattr(e, "status_code", None),
+            ) from e
+        except Exception as e:
+            raise LLMProviderError(
+                f"Unexpected error in {self.provider_name}: {e}",
+                provider=self.provider_name,
+            ) from e
+
+        try:
+            async for chunk in stream:
+                choice = chunk.choices[0] if chunk.choices else None
+                delta_content = choice.delta.content or "" if (choice and choice.delta) else ""
+                finish_reason = choice.finish_reason or "" if choice else ""
+
+                yield LLMResponseChunk(
+                    content=delta_content,
+                    model=chunk.model or self._model,
+                    finish_reason=finish_reason,
+                )
+        except openai.APITimeoutError as e:
+            raise LLMTimeoutError(str(e), provider=self.provider_name) from e
+        except openai.APIConnectionError as e:
+            raise LLMConnectionError(str(e), provider=self.provider_name) from e
+        except openai.APIError as e:
+            raise LLMProviderError(
+                str(e),
+                provider=self.provider_name,
+                status_code=getattr(e, "status_code", None),
+            ) from e
+        except Exception as e:
+            raise LLMProviderError(
+                f"Stream error in {self.provider_name}: {e}",
+                provider=self.provider_name,
+            ) from e

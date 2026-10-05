@@ -6,15 +6,15 @@ A production-quality, milestone-driven AI desktop assistant for Windows. Designe
 
 ## Current Status
 
-**M0 — Architecture & Repository Foundation: Complete (✅)**
+**M1 — Basic AI Assistant: Complete (✅)**
 
-The core project scaffolding, configuration management, structured logging, and extensible provider protocols are in place and verified with an automated test suite.
+The core project scaffolding, layered configuration, structured logging, decoupled conversation context, first concrete provider (`OpenAIProvider` wrapping `AsyncOpenAI`), and `AgentOrchestrator` are fully implemented and verified with an automated 91-test suite.
 
 ---
 
 ## Planned Features
 
-- **Natural-Language Conversation**: Multi-turn dialogue with streaming token delivery and provider flexibility.
+- **Natural-Language Conversation**: Multi-turn dialogue with streaming token delivery and provider flexibility (✅ M1).
 - **Voice I/O**: High-accuracy Speech-to-Text (STT) and low-latency Text-to-Speech (TTS) integration.
 - **Tool Calling**: Extensible function-calling framework allowing the assistant to inspect and interact with system tools.
 - **PC Automation**: Native Windows automation for desktop apps, window management, and file system tasks.
@@ -60,10 +60,21 @@ The core project scaffolding, configuration management, structured logging, and 
    ```powershell
    copy .env.example .env
    ```
+   Edit `.env` to configure your LLM provider and API key:
+   ```env
+   LLM_PROVIDER=openai
+   LLM_MODEL=gpt-4o-mini
+   LLM_API_KEY=sk-...
+   ```
 
 6. **Run test suite**:
    ```powershell
    pytest
+   ```
+
+7. **Launch the interactive text assistant**:
+   ```powershell
+   python scripts/run_assistant.py
    ```
 
 ---
@@ -81,25 +92,49 @@ Personal AI assistant/
 │   ├── decisions.md        # Architecture Decision Records (ADRs)
 │   ├── project_status.md   # Milestone tracker and deliverables checklist
 │   └── testing.md          # Test hierarchy, test conventions, and execution guides
+├── scripts/                # Development and manual validation scripts
+│   └── run_assistant.py    # Interactive terminal assistant REPL (M1)
 ├── src/                    # Application source code (src/ layout)
 │   ├── __init__.py
+│   ├── agent/              # Application and conversation orchestration
+│   │   ├── __init__.py
+│   │   ├── context/        # ConversationContext & history management
+│   │   │   ├── __init__.py
+│   │   │   └── conversation.py
+│   │   └── orchestrator/   # AgentOrchestrator application service
+│   │       ├── __init__.py
+│   │       └── orchestrator.py
 │   ├── config/             # Configuration and logging subsystem
 │   │   ├── __init__.py
 │   │   ├── logging.py      # Structlog-based structured logger setup
 │   │   └── settings.py     # Pydantic-settings typed configuration management
 │   └── llm/                # LLM abstractions and integrations
 │       ├── __init__.py
-│       └── interfaces/     # Structural subtyping protocols and data models
+│       ├── interfaces/     # Protocols, domain exceptions, and data models
+│       │   ├── __init__.py
+│       │   ├── exceptions.py # LLMError, LLMAuthenticationError, LLMTimeoutError...
+│       │   ├── models.py   # Message, LLMResponse, and token models
+│       │   └── provider.py # LLMProvider Protocol definition
+│       └── providers/      # Concrete provider implementations
 │           ├── __init__.py
-│           ├── models.py   # Message, LLMResponse, and token models
-│           └── provider.py # LLMProvider Protocol definition
+│           ├── factory.py  # create_llm_provider factory
+│           └── openai_provider.py # OpenAIProvider (AsyncOpenAI client)
 └── tests/                  # Test suite
     ├── __init__.py
     ├── conftest.py         # Pytest fixtures and settings cache resets
-    └── unit/               # Fast, isolated unit tests
+    ├── integration/        # Pipeline integration tests
+    │   ├── __init__.py
+    │   └── test_assistant_e2e.py
+    └── unit/               # Fast, isolated unit tests (90 tests)
         ├── __init__.py
-        ├── test_config.py  # Validation and environment tests for settings
-        └── test_logging.py # Structured logging configuration tests
+        ├── test_config.py
+        ├── test_conversation_context.py
+        ├── test_llm_exceptions.py
+        ├── test_llm_interfaces.py
+        ├── test_logging.py
+        ├── test_openai_provider.py
+        ├── test_orchestrator.py
+        └── test_provider_factory.py
 ```
 
 ---

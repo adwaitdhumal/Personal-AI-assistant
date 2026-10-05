@@ -108,3 +108,80 @@ We expose settings access through a `get_settings()` function backed by an inter
 ### Consequences
 - **Positive**: Simple, zero-overhead access without heavyweight dependency injection frameworks. Test isolation is straightforward: clearing the cache before and after test cases provides deterministic configuration states.
 - **Negative**: Developers must call `get_settings()` rather than importing an instantiated global object, and test authors must rely on cache clearing when mocking environment variables.
+
+---
+
+## ADR-007: Domain Exception Hierarchy for the LLM Layer
+
+### Status
+Accepted
+
+### Context
+Directly exposing vendor-specific exceptions (such as `openai.AuthenticationError` or `openai.APITimeoutError`) to the orchestration, desktop UI, or voice layers creates tight coupling to external vendor libraries, violating Clean Architecture. When future providers (e.g., Anthropic, Gemini, local Ollama) are added, consumers would be forced to catch a fragmented web of vendor exceptions.
+
+### Decision
+We introduce a domain-level exception hierarchy rooted at `LLMError`:
+- `LLMError`: Base exception for all model and provider failures.
+- `LLMProviderError(LLMError)`: Base class for provider failures with optional `provider` and `status_code` metadata.
+- `LLMAuthenticationError(LLMProviderError)`: Authentication or missing credentials.
+- `LLMRateLimitError(LLMProviderError)`: Rate limit or quota exhaustion.
+- `LLMTimeoutError(LLMProviderError)`: Request timeout exceeded.
+- `LLMConnectionError(LLMProviderError)`: Network or transport reachability failure.
+
+All concrete providers must catch SDK-specific exceptions and re-raise the corresponding domain exceptions.
+
+### Consequences
+- **Positive**: Complete provider isolation. Higher layers handle errors uniformly without vendor imports.
+- **Negative**: Provider authors must implement exception mapping logic for each integrated SDK.
+
+---
+
+## ADR-008: AsyncOpenAI Integration Behind `LLMProvider` Protocol
+
+### Status
+Accepted
+
+### Context
+Milestone M1 requires the first concrete LLM implementation. OpenAI's REST API and client library are the industry standard for LLM integration and share wire compatibility with alternative backends (such as Groq, Together AI, and local engines like Ollama and vLLM).
+
+### Decision
+We implement `OpenAIProvider` wrapping `openai.AsyncOpenAI` behind the `LLMProvider` protocol. The provider supports configurable model defaults, `base_url` overrides (for OpenAI-compatible backends), request timeouts, and token usage translation.
+
+### Consequences
+- **Positive**: High performance, native async streaming, and immediate compatibility with a broad ecosystem of inference servers via `base_url`.
+- **Negative**: Adds `openai>=1.30.0` dependency.
+
+---
+
+## ADR-009: Decoupled `ConversationContext` with Sliding-Window Pruning
+
+### Status
+Accepted
+
+### Context
+Managing conversational history requires tracking user messages, assistant responses, and system instructions. Unbounded histories risk context window overflow and escalating token costs. Tight coupling between context tracking and the LLM client makes state management difficult to test or serialize.
+
+### Decision
+We introduce `ConversationContext` as a standalone state manager in `src/agent/context/`. It operates solely on domain `Message` models, supports configurable system instructions, provides serialization methods (`to_dict` / `from_dict`), and enforces optional sliding-window pruning (`max_messages`) to safeguard against context overflow.
+
+### Consequences
+- **Positive**: Completely testable in memory without network calls or mocks. Can be persisted to SQLite or disk in future milestones.
+- **Negative**: The application orchestrator must explicitly pass conversation messages between turns.
+
+---
+
+## ADR-010: Agent Orchestrator Application Layer
+
+### Status
+Accepted
+
+### Context
+A dedicated application layer is required to coordinate user text input, conversation history updates, model invocation, streaming token delivery, and observability logging.
+
+### Decision
+We implement `AgentOrchestrator` in `src/agent/orchestrator/orchestrator.py`. It accepts any object satisfying `LLMProvider` and an optional `ConversationContext`, validates user input, handles both unary (`handle_message`) and streaming (`handle_message_stream`) interactions, and emits structured logs via `structlog`.
+
+### Consequences
+- **Positive**: Clean separation between input/UI layers and model execution. Simplifies adding CLI, GUI, or voice interfaces later without rewriting orchestrator logic.
+- **Negative**: All conversations route through the orchestrator's event methods.
+
