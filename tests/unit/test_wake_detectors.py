@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -149,6 +149,50 @@ class TestOpenWakeWordDetector:
             with pytest.raises(WakeWordConfigError, match="model file does not exist"):
                 await detector.start()
             assert detector.state == WakeWordState.ERROR
+
+    async def test_detect_triggers_when_score_meets_sensitivity(self) -> None:
+        """Verify detect triggers when model prediction meets or exceeds sensitivity."""
+        detector = OpenWakeWordDetector(
+            config=WakeWordConfig(phrase="hey jarvis", sensitivity=0.5)
+        )
+        detector._state = WakeWordState.LISTENING
+        mock_model = MagicMock()
+        mock_model.predict.return_value = {"hey_jarvis": 0.85}
+        detector._model = mock_model
+
+        chunk = AudioData.from_pcm(b"\x00\x00" * 1280)
+        res = await detector.detect(chunk)
+
+        assert res.detected is True
+        assert res.confidence == 0.85
+        assert detector.state == WakeWordState.DETECTED
+
+    async def test_detect_does_not_trigger_when_score_below_sensitivity(self) -> None:
+        """Verify detect does not trigger when score is below sensitivity threshold."""
+        detector = OpenWakeWordDetector(
+            config=WakeWordConfig(phrase="hey jarvis", sensitivity=0.7)
+        )
+        detector._state = WakeWordState.LISTENING
+        mock_model = MagicMock()
+        mock_model.predict.return_value = {"hey_jarvis": 0.45}
+        detector._model = mock_model
+
+        chunk = AudioData.from_pcm(b"\x00\x00" * 1280)
+        res = await detector.detect(chunk)
+
+        assert res.detected is False
+        assert res.confidence == 0.45
+        assert detector.state == WakeWordState.LISTENING
+
+    async def test_stop_releases_model_and_updates_state(self) -> None:
+        """Verify stop cleans up model and transitions to STOPPED."""
+        detector = OpenWakeWordDetector(config=WakeWordConfig(phrase="hey jarvis"))
+        detector._state = WakeWordState.LISTENING
+        detector._model = MagicMock()
+
+        await detector.stop()
+        assert detector.state == WakeWordState.STOPPED
+        assert detector._model is None
 
 
 class TestWakeWordFactory:

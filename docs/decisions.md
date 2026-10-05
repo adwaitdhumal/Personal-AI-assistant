@@ -555,6 +555,34 @@ We enforce transparent, honest wake word handling:
 - **Positive**: Zero deception; robust error messaging guide users on how to deploy custom models; testing remains 100% deterministic and offline.
 - **Negative**: Out-of-the-box live testing with openWakeWord requires either training a custom model or using an available built-in phrase (e.g. "hey jarvis").
 
+---
+
+## ADR-028: Ambient Activation UI Overlay Architecture & Observer Pattern (M6.2)
+
+### Status
+Accepted
+
+### Context
+When the voice assistant wakes up or enters different stages (listening, processing, speaking), the user needs clear visual feedback that the desktop assistant is active. Naïve desktop assistant implementations create intrusive dialog windows or popups that steal focus from current work (e.g. Brave browser, code editors, terminals) and capture mouse clicks, disrupting the user's workflow.
+
+### Decision
+We introduce a decoupled, non-intrusive Ambient Activation UI Overlay:
+1. **Windows DWM Layered Click-Through Window**:
+   - `AmbientActivationOverlay` creates a fullscreen borderless window with Win32 extended styles `WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`.
+   - Windows transparency color keying (`#010101`) is applied so the screen center is 100% transparent and physically click-through. Underlying applications (such as Brave browser or IDEs) receive all mouse clicks and keystrokes without focus loss.
+2. **Glowing Screen Edge Renderer**:
+   - A multi-layer gradient border is drawn along all four edges of the screen, dynamically pulsing and animating according to `OverlayVisualState` (`HIDDEN`, `ACTIVATING`, `LISTENING`, `PROCESSING`, `SPEAKING`, `ERROR`).
+   - The UI runs on a dedicated background daemon thread with a thread-safe command queue, preventing UI rendering from blocking async event loops.
+   - Headless mode is supported for headless CI test environments.
+3. **Decoupled Observer Pattern (`ActivationUIController`)**:
+   - `ActivationUIController` implements a clean callback subscriber (`on_voice_state_changed`) hooked to `VoiceStateMachine`.
+   - Neither `VoiceAssistant` nor `AgentOrchestrator` directly depend on Tkinter or Win32 UI code, preserving Clean Architecture and zero coupling.
+
+### Consequences
+- **Positive**: Fluid ambient edge lighting; zero window focus theft; full click-through interactivity on desktop; completely decoupled from business logic.
+- **Negative**: Win32-specific window styling features are limited to Windows operating system environments (falls back gracefully to headless mode on non-Windows/CI).
+
+
 
 
 

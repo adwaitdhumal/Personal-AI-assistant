@@ -21,12 +21,14 @@ The core project supports:
 ## Features Implemented
 
 - **Natural-Language Conversation**: Multi-turn dialogue with streaming token delivery and provider flexibility.
-- **Hands-Free & Push-to-Talk Voice I/O**:
+- **Hands-Free Voice & Ambient Activation UI (M6, M6.1, M6.2)**:
   - Local, privacy-first wake word detection ("Hey Addy") with zero ambient cloud streaming.
   - One-shot command utterance capture ("Hey Addy, what's the weather?" handled in a single breath).
   - Explicit `VoiceStateMachine` managing full voice lifecycle (`IDLE`, `LISTENING_FOR_WAKE_WORD`, `WAKE_DETECTED`, `LISTENING_FOR_COMMAND`, `PROCESSING`, `SPEAKING`, `STOPPING`, `ERROR`).
   - Self-activation prevention via post-speech acoustic cooldown.
   - High-accuracy Speech-to-Text (STT) and low-latency Text-to-Speech (TTS) with local Windows SAPI fallback.
+  - **Ambient Activation UI Overlay**: Windows DWM borderless transparent glowing edge overlay with 100% click-through center. Underneath applications (such as Brave browser or IDEs) retain full keyboard and mouse interactivity without focus loss.
+  - Decoupled `ActivationUIController` observer mapping state machine transitions to visual edge animations (`ACTIVATING`, `LISTENING`, `PROCESSING`, `SPEAKING`, `ERROR`, `HIDDEN`).
 - **Safe Tool Execution & Controlled PC Actions**:
   - `get_system_info`: Real-time CPU, RAM, disk, and Windows OS metrics.
   - `open_application`: Safe launching of approved desktop applications (Chrome, Notepad, VS Code, Calc, Explorer) via strict whitelist without shell execution.
@@ -101,6 +103,11 @@ The core project supports:
    python scripts/test_wake_word.py
    ```
 
+10. **Verify ambient activation UI overlay**:
+    ```powershell
+    python scripts/test_wake_word.py --ui-test
+    ```
+
 ---
 
 ## Project Structure
@@ -116,12 +123,14 @@ Personal AI assistant/
 │   ├── decisions.md        # Architecture Decision Records (ADRs)
 │   ├── project_status.md   # Milestone tracker and deliverables checklist
 │   └── testing.md          # Test hierarchy, test conventions, and execution guides
+├── models/                 # Local wake-word ONNX models & training guide (M6.1)
+│   └── README.md           # Instructions for training & placing custom 'hey_addy.onnx'
 ├── scripts/                # Manual verification utilities
 │   ├── run_assistant.py    # Interactive text assistant CLI (M1)
 │   ├── test_voice_assistant.py # Microphone & speaker verification (M2)
 │   ├── test_tools.py       # Safe PC tools verification (M3 & M4)
 │   ├── test_web_search.py  # Web intelligence verification (M5)
-│   └── test_wake_word.py   # Hands-free & wake-word verification (M6)
+│   └── test_wake_word.py   # Hands-free, wake-word & ambient UI verification (M6, M6.1, M6.2)
 ├── src/                    # Application source code (src/ layout)
 │   ├── agent/              # Orchestrator and conversation context
 │   │   ├── context/        # ConversationContext with sliding window & tool history
@@ -138,14 +147,18 @@ Personal AI assistant/
 │   │   ├── executor/       # ToolExecutor with argument validation & timing
 │   │   ├── web/            # Web tools (WebSearchTool)
 │   │   └── windows/        # Safe Windows tools (system info, app launcher, files, URL, folder, media, volume, screenshot, active window)
+│   ├── ui/                 # Ambient activation UI overlay (M6.2)
+│   │   ├── activation_overlay.py # Windows DWM transparent click-through edge glow window
+│   │   ├── controller.py   # ActivationUIController connecting VoiceStateMachine to overlay
+│   │   └── models.py       # OverlayVisualState and OverlayConfig
 │   └── voice/              # Audio capture, STT, TTS, state machine & wake word (M2, M6)
 │       ├── audio/          # DeviceManager, AudioRecorder, AudioPlayer
 │       ├── interfaces/     # STTProvider, TTSProvider protocols, AudioData, exceptions
 │       ├── service/        # VoiceAssistant adapter & VoiceStateMachine
 │       ├── stt/            # Whisper & Mock STT providers
 │       ├── tts/            # SAPI, OpenAI & Mock TTS providers
-│       └── wake/           # WakeWordDetector protocol, openWakeWord & Mock detectors (M6)
-└── tests/                  # Test suite (344 passed, 1 skipped, 0 failed)
+│       └── wake/           # WakeWordDetector protocol, openWakeWord & Mock detectors (M6, M6.1)
+└── tests/                  # Test suite (360 passed, 1 skipped, 0 failed)
 ```
 
 ---

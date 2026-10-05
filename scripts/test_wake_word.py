@@ -35,6 +35,12 @@ from src.voice.tts.mock_provider import MockTTSProvider
 from src.voice.wake.detectors.factory import create_wake_word_detector
 from src.voice.wake.detectors.mock_detector import MockWakeWordDetector
 from src.voice.wake.interfaces.models import WakeWordConfig
+from src.ui import (
+    ActivationUIController,
+    AmbientActivationOverlay,
+    OverlayConfig,
+    OverlayVisualState,
+)
 
 
 class ScriptedLLMProvider:
@@ -70,7 +76,44 @@ def print_banner() -> None:
     print("=" * 70)
 
 
-async def run_simulated_hands_free_test() -> None:
+async def run_ui_visual_test() -> None:
+    """Standalone visual demonstration of Ambient Activation UI Overlay."""
+    print("\n[UI TEST] Launching Ambient Activation Edge Overlay...")
+    print("  Testing 6 distinct visual states on Windows desktop:")
+    print("  1. ACTIVATING  - Pulsing cyan/violet glow on screen borders")
+    print("  2. LISTENING   - Gentle cyan breathing pulsation")
+    print("  3. PROCESSING  - Dynamic rotating edge gradient shimmer")
+    print("  4. SPEAKING    - Calmer rhythmic border glow")
+    print("  5. ERROR       - Amber/crimson warning edge pulse")
+    print("  6. HIDDEN      - Complete transparency and fade-out")
+    print("\n  INTERACTIVITY VERIFICATION:")
+    print("  - Center is 100% transparent and click-through.")
+    print("  - Try clicking any background window (e.g. Brave browser, code editor, terminal).")
+    print("  - Background applications remain fully interactive without focus loss!\n")
+
+    overlay = AmbientActivationOverlay(OverlayConfig(target_fps=30))
+    overlay.start()
+
+    stages = [
+        (OverlayVisualState.ACTIVATING, "ACTIVATING (Wake detected - edge surge)", 2.5),
+        (OverlayVisualState.LISTENING, "LISTENING (Microphone recording - wave pulse)", 3.0),
+        (OverlayVisualState.PROCESSING, "PROCESSING (LLM/Tools reasoning - edge shimmer)", 3.0),
+        (OverlayVisualState.SPEAKING, "SPEAKING (TTS playback - rhythmic breathing)", 3.0),
+        (OverlayVisualState.ERROR, "ERROR (Warning state - crimson alert pulse)", 2.0),
+        (OverlayVisualState.HIDDEN, "HIDDEN (Turn complete - screen cleared)", 1.0),
+    ]
+
+    try:
+        for state, label, duration in stages:
+            print(f"  --> State: {label} [{duration}s]")
+            overlay.set_state(state)
+            await asyncio.sleep(duration)
+    finally:
+        overlay.stop()
+        print("\n[+] UI Visual Test completed successfully.")
+
+
+async def run_simulated_hands_free_test(enable_ui: bool = True) -> None:
     print("\n[1] Testing Voice State Machine & Simulated Hands-Free Cycle...")
 
     # 1. State machine listener
@@ -82,68 +125,85 @@ async def run_simulated_hands_free_test() -> None:
 
     state_machine.add_listener(on_state_change)
 
-    # 2. Setup mock wake word detector
-    detector = MockWakeWordDetector(
-        phrase="Hey Addy",
-        detect_after_n_chunks=2,
-        simulated_remaining_audio=AudioData.from_pcm(b"\x00\x00" * 8000),
-    )
+    # Ambient UI Overlay setup
+    overlay = None
+    ui_controller = None
+    if enable_ui:
+        try:
+            overlay = AmbientActivationOverlay()
+            ui_controller = ActivationUIController(overlay=overlay)
+            ui_controller.start()
+            state_machine.add_listener(ui_controller.on_voice_state_changed)
+            print("    [UI] Ambient Activation Overlay connected to Voice State Machine.")
+        except Exception as exc:
+            print(f"    [UI Warning] Could not initialize UI overlay: {exc}")
 
-    # 3. Setup mock STT and TTS
-    stt = MockSTTProvider(transcription="open calculator")
-    tts = MockTTSProvider()
+    try:
+        # 2. Setup mock wake word detector
+        detector = MockWakeWordDetector(
+            phrase="Hey Addy",
+            detect_after_n_chunks=2,
+            simulated_remaining_audio=AudioData.from_pcm(b"\x00\x00" * 8000),
+        )
 
-    # 4. Setup tool architecture & scripted LLM
-    registry = create_default_windows_registry()
-    executor = ToolExecutor(registry)
-    scripted_turns = [
-        LLMResponse(
-            content="",
-            model="mock",
-            tool_calls=[
-                ToolCall(
-                    id="calc_call",
-                    tool_name="open_application",
-                    arguments={"application": "calculator"},
-                )
-            ],
-        ),
-        LLMResponse(
-            content="I have launched the calculator for you.",
-            model="mock",
-        ),
-    ]
-    orchestrator = AgentOrchestrator(
-        provider=ScriptedLLMProvider(scripted_turns),
-        tool_executor=executor,
-    )
+        # 3. Setup mock STT and TTS
+        stt = MockSTTProvider(transcription="open calculator")
+        tts = MockTTSProvider()
 
-    assistant = VoiceAssistant(
-        orchestrator=orchestrator,
-        stt=stt,
-        tts=tts,
-        wake_detector=detector,
-        state_machine=state_machine,
-        activation_cooldown=0.01,
-    )
+        # 4. Setup tool architecture & scripted LLM
+        registry = create_default_windows_registry()
+        executor = ToolExecutor(registry)
+        scripted_turns = [
+            LLMResponse(
+                content="",
+                model="mock",
+                tool_calls=[
+                    ToolCall(
+                        id="calc_call",
+                        tool_name="open_application",
+                        arguments={"application": "calculator"},
+                    )
+                ],
+            ),
+            LLMResponse(
+                content="I have launched the calculator for you.",
+                model="mock",
+            ),
+        ]
+        orchestrator = AgentOrchestrator(
+            provider=ScriptedLLMProvider(scripted_turns),
+            tool_executor=executor,
+        )
 
-    print("\n[2] Executing Simulated Wake Word -> One-Shot Command Flow:")
-    print("    Wake Phrase: 'Hey Addy'")
-    print("    Simulated Command Audio: 'open calculator'")
+        assistant = VoiceAssistant(
+            orchestrator=orchestrator,
+            stt=stt,
+            tts=tts,
+            wake_detector=detector,
+            state_machine=state_machine,
+            activation_cooldown=0.01,
+        )
 
-    result = await assistant.listen_for_wake_word_and_respond(
-        audio_stream=_dummy_stream(3),
-    )
+        print("\n[2] Executing Simulated Wake Word -> One-Shot Command Flow:")
+        print("    Wake Phrase: 'Hey Addy'")
+        print("    Simulated Command Audio: 'open calculator'")
 
-    print("\n[3] Execution Results:")
-    print(f"    Success:            {result.success}")
-    print(f"    Transcription:      '{result.transcription}'")
-    print(f"    Assistant Response: '{result.response_text}'")
-    print(f"    Final Voice State:  {state_machine.current_state.name}")
-    print("\n[+] Simulated test completed successfully.")
+        result = await assistant.listen_for_wake_word_and_respond(
+            audio_stream=_dummy_stream(3),
+        )
+
+        print("\n[3] Execution Results:")
+        print(f"    Success:            {result.success}")
+        print(f"    Transcription:      '{result.transcription}'")
+        print(f"    Assistant Response: '{result.response_text}'")
+        print(f"    Final Voice State:  {state_machine.current_state.name}")
+        print("\n[+] Simulated test completed successfully.")
+    finally:
+        if ui_controller:
+            ui_controller.stop()
 
 
-async def run_live_hands_free_test(max_turns: int = 1) -> None:
+async def run_live_hands_free_test(max_turns: int = 1, enable_ui: bool = True) -> None:
     settings = get_settings()
     print("\n[1] Initializing Live Audio & Wake Word Detection...")
     print(f"    Configured Detector: {settings.wake_word.detector}")
@@ -192,6 +252,8 @@ async def run_live_hands_free_test(max_turns: int = 1) -> None:
                 print("\n" + "=" * 70)
                 print(f"  [ERROR] Detector '{settings.wake_word.detector}' is unavailable for '{settings.wake_word.phrase}'.")
                 print()
+                print("  STATUS: BLOCKED BY MODEL AVAILABILITY")
+                print()
                 print("  ARCHITECTURAL REASON:")
                 print("  openWakeWord does not bundle pre-trained weights for 'Hey Addy'.")
                 print("  Actual 'Hey Addy' detection requires an explicit trained .onnx model.")
@@ -207,6 +269,8 @@ async def run_live_hands_free_test(max_turns: int = 1) -> None:
         except Exception as exc:
             print("\n" + "=" * 70)
             print(f"  [ERROR] Cannot initialize detector '{settings.wake_word.detector}': {exc}")
+            print()
+            print("  STATUS: BLOCKED BY MODEL AVAILABILITY")
             print()
             print("  ARCHITECTURAL REASON:")
             print("  openWakeWord does not bundle pre-trained weights for 'Hey Addy'.")
@@ -227,6 +291,19 @@ async def run_live_hands_free_test(max_turns: int = 1) -> None:
     state_machine.add_listener(
         lambda o, n, r="": print(f"    [STATE] {o.name} -> {n.name} ({r})" if r else f"    [STATE] {o.name} -> {n.name}")
     )
+
+    # Ambient UI Overlay setup
+    overlay = None
+    ui_controller = None
+    if enable_ui:
+        try:
+            overlay = AmbientActivationOverlay()
+            ui_controller = ActivationUIController(overlay=overlay)
+            ui_controller.start()
+            state_machine.add_listener(ui_controller.on_voice_state_changed)
+            print("    [UI] Ambient Activation Overlay connected to Voice State Machine.")
+        except Exception as exc:
+            print(f"    [UI Warning] Could not initialize UI overlay: {exc}")
 
     stt = MockSTTProvider(transcription="what is the time")
     tts = MockTTSProvider()
@@ -255,21 +332,28 @@ async def run_live_hands_free_test(max_turns: int = 1) -> None:
             print(f"    Success:       {turn.success}")
     except (asyncio.CancelledError, KeyboardInterrupt):
         print("\n[!] Stopped by user.")
+    finally:
+        if ui_controller:
+            ui_controller.stop()
     print("\n[+] Live test finished.")
 
 
 async def main() -> None:
-    parser = argparse.ArgumentParser(description="Test hands-free wake word activation")
+    parser = argparse.ArgumentParser(description="Test hands-free wake word activation and ambient UI")
     parser.add_argument("--live", action="store_true", help="Run with live microphone audio")
     parser.add_argument("--turns", type=int, default=1, help="Max turns for live loop (default 1)")
+    parser.add_argument("--ui-test", action="store_true", help="Run standalone ambient activation UI visual test")
+    parser.add_argument("--no-ui", action="store_true", help="Disable ambient activation UI overlay")
     args = parser.parse_args()
 
     print_banner()
 
-    if args.live:
-        await run_live_hands_free_test(max_turns=args.turns)
+    if args.ui_test:
+        await run_ui_visual_test()
+    elif args.live:
+        await run_live_hands_free_test(max_turns=args.turns, enable_ui=not args.no_ui)
     else:
-        await run_simulated_hands_free_test()
+        await run_simulated_hands_free_test(enable_ui=not args.no_ui)
 
 
 if __name__ == "__main__":

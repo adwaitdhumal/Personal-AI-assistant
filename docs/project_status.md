@@ -42,9 +42,17 @@ All milestone deliverables for M6 have been completed and verified:
   - Implemented `run_hands_free()` continuous listening loop with `max_turns` and `asyncio.Event` cancellation.
   - Added self-activation prevention: `activation_cooldown` suppresses wake-word triggers during and immediately following TTS playback.
 - [x] **Security Boundary Preservation**: Hands-free voice activation strictly routes commands through `AgentOrchestrator` -> `ToolRegistry` -> `PermissionManager` -> `ToolExecutor`. Whitelist and permission tiers remain non-bypassable.
-- [x] **Configuration (`src/config/settings.py`, `.env.example`)**: Added `WakeWordSettings` (`WAKE_WORD_ENABLED`, `WAKE_WORD_DETECTOR`, `WAKE_WORD_PHRASE`, `WAKE_WORD_THRESHOLD`, `WAKE_WORD_MODEL_PATH`, `WAKE_WORD_COOLDOWN_SECONDS`).
-- [x] **Automated Testing**: 40 unit and integration tests for M6 (38 unit + 2 integration). Full regression suite passes cleanly: 344 passed, 1 skipped, 0 failed.
-- [x] **Manual Verification Script (`scripts/test_wake_word.py`)**: Interactive CLI script demonstrating state transitions, one-shot utterance simulation, tool execution, and optional live microphone listening.
+- [x] **Configuration (`src/config/settings.py`, `.env.example`)**: Added `WakeWordSettings` (`WAKE_WORD_ENABLED`, `WAKE_WORD_DETECTOR`, `WAKE_WORD_PHRASE`, `WAKE_WORD_SENSITIVITY`, `WAKE_WORD_MODEL_PATH`, `WAKE_WORD_COOLDOWN_SECONDS`).
+- [x] **Local Wake Word Model Infrastructure (M6.1 - `models/`, `models/README.md`)**:
+  - Downloaded official base feature extractor models: `melspectrogram.onnx`, `embedding_model.onnx`, `silero_vad.onnx`.
+  - Comprehensive guide documenting the synthetic audio dataset training and ONNX export pipeline for custom "Hey Addy" models.
+  - Transparent error handling: `OpenWakeWordDetector` strictly raises `WakeWordConfigError` when a custom phrase lacks a valid `.onnx` model file, avoiding fake detection.
+- [x] **Ambient Activation UI Overlay (M6.2 - `src/ui/`)**:
+  - `OverlayVisualState` & `OverlayConfig` (`src/ui/models.py`).
+  - `AmbientActivationOverlay` (`src/ui/activation_overlay.py`): Windows DWM layered transparent window (`WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`) with 30 FPS multi-layer edge glow canvas. Center is 100% transparent and click-through, preserving interaction with background apps (e.g. Brave browser). Headless mode supported for CI.
+  - `ActivationUIController` (`src/ui/controller.py`): Decoupled observer mapping `VoiceStateMachine` events to overlay visual states (`HIDDEN`, `ACTIVATING`, `LISTENING`, `PROCESSING`, `SPEAKING`, `ERROR`).
+- [x] **Automated Testing**: 53 unit and integration tests across M6, M6.1, and M6.2 (51 unit + 2 integration). Full regression suite passes cleanly: **360 passed, 1 skipped, 0 failed**.
+- [x] **Manual Verification Script (`scripts/test_wake_word.py`)**: Interactive CLI script supporting `--ui-test` standalone edge animation demo, `--live` microphone listening, `--no-ui` console mode, and transparent mode reporting (`REAL LOCAL WAKE-WORD DETECTION`, `SIMULATION (Mock Detector)`, or `STATUS: BLOCKED BY MODEL AVAILABILITY`).
 
 All milestone deliverables for M5 have been completed and verified:
 

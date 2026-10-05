@@ -227,6 +227,35 @@ During `SPEAKING` and for an explicit post-speech cooldown period (`activation_c
 
 ---
 
+## Ambient Activation UI Overlay (M6.2)
+
+The assistant features a borderless, non-intrusive edge glow overlay that provides visual feedback across lifecycle states without stealing focus or blocking user interactions:
+
+```text
+VoiceStateMachine (Subject)
+        │
+        │ on_voice_state_changed(old_state, new_state)
+        ▼
+ActivationUIController (Observer)
+        │
+        │ set_state(visual_state)
+        ▼
+AmbientActivationOverlay (Renderer)
+        ├── Win32 Layered Window (WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW)
+        ├── DWM Transparency Color Key (#010101 -> 100% click-through center)
+        └── Edge Glow Canvas (30 FPS multi-layer border glow rendering)
+```
+
+### Overlay Visual States
+- **HIDDEN**: Canvas fully cleared and invisible.
+- **ACTIVATING**: High-energy radial edge pulse upon wake-word detection.
+- **LISTENING**: Gentle breathing wave along screen perimeter while recording speech.
+- **PROCESSING**: Rotating gradient shimmer while LLM and tools execute.
+- **SPEAKING**: Rhythmic glowing border synchronized with TTS speech playback.
+- **ERROR**: Amber/crimson edge alert pulse on errors.
+
+---
+
 ## Technology Stack
 
 - **Language Runtime**: Python 3.11+
@@ -235,7 +264,8 @@ During `SPEAKING` and for an explicit post-speech cooldown period (`activation_c
 - **Structured Logging**: `structlog` (v24.1+)
 - **HTTP Client**: `httpx` (v0.27+)
 - **Audio Capture & Synthesis**: `sounddevice` (v0.5+), `numpy` (v1.26+), Windows SAPI
-- **Wake Word Engine**: `openwakeword` (v0.6+), `onnxruntime` (v1.17+)
+- **Wake Word Engine**: `openwakeword` (v0.6+), `onnxruntime` (v1.18+)
+- **Desktop UI & Windowing**: `tkinter`, `ctypes` (Win32 DWM / user32 extended window styles)
 - **OS & System Metrics**: `psutil` (v5.9+), `ctypes` (Win32 user32 APIs)
 - **Windows Core Audio**: `pycaw` (COM API volume management)
 - **Display Capture**: `mss` (v10.0+), `pillow` (v10.0+)
