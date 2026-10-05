@@ -14,11 +14,12 @@ Tracking project milestones, progress, and deliverable verification for the Pers
 | **M3** | Tool Execution & PC Control Foundation | ✅ Complete | 2026-10-05 |
 | **M4** | Controlled PC Actions & Windows Integration | ✅ Complete | 2026-10-05 |
 | **M5** | Web Intelligence | ✅ Complete | 2026-10-05 |
-| **M6** | Knowledge & Retrieval-Augmented Generation (RAG) | ⬜ Not Started | Pending |
-| **M7** | Persistent Memory & Context Management | ⬜ Not Started | Pending |
-| **M8** | Screen Understanding & Multimodal Vision | ⬜ Not Started | Pending |
-| **M9** | Desktop GUI Application | ⬜ Not Started | Pending |
-| **M10** | Production Packaging & Release Polish | ⬜ Not Started | Pending |
+| **M6** | Screen Vision | 🔜 Next Up | Planned |
+| **M7** | Persistent Memory & Context Management | ⬜ Not Started | Planned |
+| **M8** | Advanced Agent / Planning | ⬜ Not Started | Planned |
+| **M9** | Desktop GUI Application | ⬜ Not Started | Planned |
+| **M10** | Production Packaging & Release Polish | ⬜ Not Started | Planned |
+| *Deferred* | Knowledge & Retrieval-Augmented Generation (RAG) | ⏸️ Deferred | Optional Future Capability |
 
 ---
 
@@ -27,7 +28,7 @@ Tracking project milestones, progress, and deliverable verification for the Pers
 All milestone deliverables for M5 have been completed and verified:
 
 - [x] **Web Search Protocol (`src/search/interfaces/provider.py`)**: Defined async-first `WebSearchProvider` protocol (`typing.Protocol`) with `@runtime_checkable`.
-- [x] **Typed Search Models (`src/search/interfaces/models.py`)**: `SearchRequest` (with query validation and bounds), `SearchResultItem` (title, url, snippet, source domain), and `WebSearchResponse` (query, results, total_results, provider_name, latency_ms).
+- [x] **Typed Search Models (`src/search/interfaces/models.py`)**: `SearchRequest` (with query validation and bounds), `SearchResultItem` (title, url, snippet, source domain), and `WebSearchResponse` (query, results, total_results, provider_name, latency_ms). Note: Search snippets provide concise query summaries rather than arbitrary web page rendering or heavy browser execution.
 - [x] **Search Exceptions (`src/search/interfaces/exceptions.py`)**: Exception hierarchy (`WebSearchError`, `WebSearchConfigError`, `WebSearchRateLimitError`, `WebSearchTimeoutError`, `WebSearchProviderError`).
 - [x] **Concrete Providers (`src/search/providers/`)**:
   - `DuckDuckGoSearchProvider`: Non-keyed, lightweight web search using `httpx` and standard library `html.parser`.
@@ -52,7 +53,7 @@ All milestone deliverables for M4 have been completed and verified:
 - [x] **Safe Folder Tool (`src/tools/windows/open_folder.py`)**: `OpenFolderTool` (`open_folder`) safely launching Windows File Explorer on canonicalized, whitelisted user folders (Downloads, Documents, Desktop, Pictures, Music, Videos, workspace). Blocks path traversal (`..`), root drives (`C:\`), Windows system roots (`C:\Windows`), and Program Files.
 - [x] **Media Control Tool (`src/tools/windows/media_control.py`)**: `MediaControlTool` (`control_media`) emitting native Windows virtual key codes (`VK_MEDIA_PLAY_PAUSE`, `VK_MEDIA_NEXT_TRACK`, `VK_MEDIA_PREV_TRACK`, `VK_MEDIA_STOP`) via `ctypes.windll.user32.keybd_event`. Zero shell execution.
 - [x] **Volume Control Tool (`src/tools/windows/volume_control.py`)**: `VolumeControlTool` (`manage_volume`) inspecting (`get`), muting (`mute`/`unmute`), and setting (`set`) Windows master output volume via the Windows Core Audio COM API (`pycaw`). Enforces action-aware permission tiers (`manage_volume:set` requires confirmation).
-- [x] **Controlled Screenshot Tool (`src/tools/windows/screenshot.py`)**: `ScreenshotTool` (`capture_screenshot`) capturing screens boundedly in memory via `mss`/`Pillow`. Returns structured metadata (dimensions, byte size, format, timestamp) with zero unwanted disk storage. Zero vision/LLM analysis in M4 (reserved for M7).
+- [x] **Controlled Screenshot Tool (`src/tools/windows/screenshot.py`)**: `ScreenshotTool` (`capture_screenshot`) capturing screens boundedly in memory via `mss`/`Pillow`. Returns structured metadata (dimensions, byte size, format, timestamp) with zero unwanted disk storage. Zero vision/LLM analysis in M4 (reserved for M6).
 - [x] **Active Window Tool (`src/tools/windows/active_window.py`)**: `ActiveWindowTool` (`get_active_window`) inspecting the foreground window title and process name via `user32.GetForegroundWindow` and `psutil.Process`.
 - [x] **Action-Aware Permissions (`src/tools/permissions/`)**: Enhanced `PermissionPolicy` and `PermissionManager` to evaluate permission tiers based on tool arguments (e.g., `manage_volume` action `set` is `CONFIRMATION_REQUIRED`, while `get` is `SAFE`).
 - [x] **Registry Expansion (`src/tools/windows/__init__.py`)**: `create_default_windows_registry()` registers all 12 system & controlled action tools.

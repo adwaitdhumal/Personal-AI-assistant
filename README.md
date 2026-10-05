@@ -6,7 +6,8 @@ A production-quality, milestone-driven AI desktop assistant for Windows. Designe
 
 ## Current Status
 
-**M5 — Web Intelligence: Complete (✅)**
+**M5 — Web Intelligence: Complete (✅)**  
+**Next Milestone: M6 — Screen Vision (🔜)**
 
 The core project supports:
 - **Conversation & Orchestration (M1)**: Multi-turn dialogue, context sliding-window pruning, and OpenAI provider integration.
@@ -14,6 +15,21 @@ The core project supports:
 - **Tool Execution & Security Foundation (M3)**: Declarative `Tool` protocol, `ToolRegistry`, typed `ToolResult`, independent `PermissionManager` (Safe, Confirmation Required, Blocked), and safe Windows PC tools (CPU/RAM metrics, whitelisted app launcher, process status, bounded file search, file metadata, safe text reader).
 - **Controlled PC Actions & Windows Integration (M4)**: Safe URL navigation (`open_url`), approved folder opening (`open_folder`), system media playback control (`control_media`), audio volume query and confirmation-gated adjustment (`manage_volume`), bounded in-memory screenshot capture (`capture_screenshot`), and active window inspection (`get_active_window`).
 - **Web Intelligence (M5)**: Pluggable, async-first web search abstraction (`WebSearchProvider`), zero-credential public search (`DuckDuckGoSearchProvider`), API-keyed search (`TavilySearchProvider`), deterministic test provider (`MockWebSearchProvider`), and explicit typed tool (`WebSearchTool`).
+
+### Milestone Roadmap
+
+- **M0 — Foundation** (✅ Complete)
+- **M1 — Basic AI Assistant** (✅ Complete)
+- **M2 — Voice Interface** (✅ Complete)
+- **M3 — Tool Execution & PC Control Foundation** (✅ Complete)
+- **M4 — Controlled PC Actions & Windows Integration** (✅ Complete)
+- **M5 — Web Intelligence** (✅ Complete)
+- **M6 — Screen Vision** (🔜 Next Up)
+- **M7 — Persistent Memory & Context Management** (Planned)
+- **M8 — Advanced Agent / Planning** (Planned)
+- **M9 — Desktop GUI Application** (Planned)
+- **M10 — Production Packaging & Release Polish** (Planned)
+- *Deferred / Optional Future Capability:* Knowledge & Retrieval-Augmented Generation (RAG)
 
 ---
 
@@ -34,7 +50,7 @@ The core project supports:
   - `manage_volume`: Audio level inspection (`safe`) and confirmation-required level setting (`manage_volume:set`) via Windows Core Audio COM API.
   - `capture_screenshot`: In-memory screen capture with structured dimensions and byte metadata, avoiding unprompted disk writes or premature vision model invocation.
   - `get_active_window`: Real-time foreground active window title and process identification via Windows API.
-  - `web_search`: Safe, structured web search returning titles, canonical URLs, snippets, and source domains.
+  - `web_search`: Safe, structured web search returning titles, canonical URLs, concise informative snippets, and source domains (bounded structured queries without arbitrary webpage fetching or heavy browser execution).
 - **Security & Permissions**: Application-enforced security boundaries completely independent of LLM directives. Zero arbitrary shell execution, zero arbitrary HTTP requests, zero arbitrary URL fetching, zero browser automation.
 
 ---

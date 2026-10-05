@@ -418,18 +418,18 @@ We implement:
 Accepted
 
 ### Context
-Providing screen capture capability in M4 must not inadvertently trigger uncontrolled disk accumulation of image files or premature vision/multimodal LLM analysis, which is scheduled for M7.
+Providing screen capture capability in M4 must not inadvertently trigger uncontrolled disk accumulation of image files or premature vision/multimodal LLM analysis, which is scheduled for M6.
 
 ### Decision
 We implement `ScreenshotTool` with the following constraints:
 1. Screen frames are grabbed via `mss` (with `PIL.ImageGrab` fallback) and kept in memory as bytes.
 2. The tool returns structured capture metadata (dimensions, byte size, format, timestamp) to the agent context.
 3. Permanent disk persistence is disabled by default; if an explicit path is requested, path traversal is verified and blocked.
-4. Multimodal LLM analysis is explicitly deferred to M7.
+4. Multimodal LLM analysis is explicitly deferred to M6 (Screen Vision).
 
 ### Consequences
-- **Positive**: Lightweight, bounded resource consumption with no unprompted disk writes; maintains clear architectural boundaries between M4 (capture) and M7 (understanding).
-- **Negative**: The agent cannot "see" or describe the screenshot content until M7.
+- **Positive**: Lightweight, bounded resource consumption with no unprompted disk writes; maintains clear architectural boundaries between M4 (capture) and M6 (understanding).
+- **Negative**: The agent cannot "see" or describe the screenshot content until M6.
 
 ---
 
@@ -454,7 +454,7 @@ We introduce a structured web intelligence subsystem with strict boundaries:
 2. **Explicit, Typed Tool Boundary (`WebSearchTool`)**:
    - The LLM interacts with the web solely through the explicit `web_search` tool registered in `ToolRegistry`.
    - The tool strictly validates the query (non-empty, capped at 500 characters) and bounds the result limit (1 to 10 results, default 5).
-   - Returns structured metadata: title, canonical URL, snippet, and source domain.
+   - Returns structured metadata: title, canonical URL, concise informative snippet/summary, and source domain. Arbitrary webpage body crawling and clientside JavaScript rendering are intentionally deferred to prevent sandbox escape and heavy browser bloat.
 3. **Security Boundary Enforcement**:
    - Zero arbitrary HTTP request capabilities are granted to the model.
    - Zero shell commands, subprocess networking, or curl/PowerShell invocations are permitted.
@@ -464,6 +464,26 @@ We introduce a structured web intelligence subsystem with strict boundaries:
 ### Consequences
 - **Positive**: Provides safe, structured, source-grounded search capabilities; zero risk of arbitrary network exploration or SSRF; fully testable offline; painless replacement of search backends.
 - **Negative**: The assistant cannot directly navigate interactive web apps, submit forms, or render complex JavaScript single-page applications.
+
+---
+
+## ADR-024: Deferral of Knowledge & RAG in Favor of Desktop Screen Vision (M6)
+
+### Status
+Accepted
+
+### Context
+The original roadmap included a Knowledge & Retrieval-Augmented Generation (RAG) milestone immediately following Web Intelligence. However, this project is fundamentally an agentic Windows desktop assistant (a Siri-like desktop agent), not an enterprise document question-answering tool. The highest-value next step for desktop integration is multimodal screen vision (interpreting active windows, desktop states, and screenshot context), followed by persistent memory and planning.
+
+### Decision
+We adjust the milestone sequence:
+1. Milestone 6 is designated as **Screen Vision** (multimodal vision understanding of desktop screenshots, active window context, and visual ground truth).
+2. Knowledge & Retrieval-Augmented Generation (RAG) over personal documents is deferred as an optional future capability.
+3. The revised sequence is: M5 (Web Intelligence) → M6 (Screen Vision) → M7 (Persistent Memory) → M8 (Advanced Agent / Planning) → M9 (Desktop GUI) → M10 (Release Polish).
+
+### Consequences
+- **Positive**: Aligns immediate milestone development with core desktop assistant workflows; leverages M4's `capture_screenshot` and `get_active_window` tools directly; avoids building heavy vector database infrastructure premature to user needs.
+- **Negative**: Personal document indexing is not available in the near term unless retrieved via local file search tools.
 
 
 
