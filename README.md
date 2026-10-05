@@ -6,8 +6,7 @@ A production-quality, milestone-driven AI desktop assistant for Windows. Designe
 
 ## Current Status
 
-**M5 — Web Intelligence: Complete (✅)**  
-**Next Milestone: M6 — Screen Vision (🔜)**
+**M6 — Wake Word / Hands-Free Activation: Complete (✅)**
 
 The core project supports:
 - **Conversation & Orchestration (M1)**: Multi-turn dialogue, context sliding-window pruning, and OpenAI provider integration.
@@ -15,28 +14,19 @@ The core project supports:
 - **Tool Execution & Security Foundation (M3)**: Declarative `Tool` protocol, `ToolRegistry`, typed `ToolResult`, independent `PermissionManager` (Safe, Confirmation Required, Blocked), and safe Windows PC tools (CPU/RAM metrics, whitelisted app launcher, process status, bounded file search, file metadata, safe text reader).
 - **Controlled PC Actions & Windows Integration (M4)**: Safe URL navigation (`open_url`), approved folder opening (`open_folder`), system media playback control (`control_media`), audio volume query and confirmation-gated adjustment (`manage_volume`), bounded in-memory screenshot capture (`capture_screenshot`), and active window inspection (`get_active_window`).
 - **Web Intelligence (M5)**: Pluggable, async-first web search abstraction (`WebSearchProvider`), zero-credential public search (`DuckDuckGoSearchProvider`), API-keyed search (`TavilySearchProvider`), deterministic test provider (`MockWebSearchProvider`), and explicit typed tool (`WebSearchTool`).
-
-### Milestone Roadmap
-
-- **M0 — Foundation** (✅ Complete)
-- **M1 — Basic AI Assistant** (✅ Complete)
-- **M2 — Voice Interface** (✅ Complete)
-- **M3 — Tool Execution & PC Control Foundation** (✅ Complete)
-- **M4 — Controlled PC Actions & Windows Integration** (✅ Complete)
-- **M5 — Web Intelligence** (✅ Complete)
-- **M6 — Screen Vision** (🔜 Next Up)
-- **M7 — Persistent Memory & Context Management** (Planned)
-- **M8 — Advanced Agent / Planning** (Planned)
-- **M9 — Desktop GUI Application** (Planned)
-- **M10 — Production Packaging & Release Polish** (Planned)
-- *Deferred / Optional Future Capability:* Knowledge & Retrieval-Augmented Generation (RAG)
+- **Wake Word & Hands-Free Activation (M6)**: Local ONNX-based wake word engine (`WakeWordDetector`), privacy-first passive frame processing, explicit `VoiceStateMachine`, one-shot utterance support ("Hey Addy, open Chrome"), self-activation prevention with post-speech cooldown timer, and full preservation of the ToolRegistry / PermissionManager / ToolExecutor security boundary.
 
 ---
 
 ## Features Implemented
 
 - **Natural-Language Conversation**: Multi-turn dialogue with streaming token delivery and provider flexibility.
-- **Voice I/O**: High-accuracy Speech-to-Text (STT) and low-latency Text-to-Speech (TTS) integration with local Windows SAPI fallback.
+- **Hands-Free & Push-to-Talk Voice I/O**:
+  - Local, privacy-first wake word detection ("Hey Addy") with zero ambient cloud streaming.
+  - One-shot command utterance capture ("Hey Addy, what's the weather?" handled in a single breath).
+  - Explicit `VoiceStateMachine` managing full voice lifecycle (`IDLE`, `LISTENING_FOR_WAKE_WORD`, `WAKE_DETECTED`, `LISTENING_FOR_COMMAND`, `PROCESSING`, `SPEAKING`, `STOPPING`, `ERROR`).
+  - Self-activation prevention via post-speech acoustic cooldown.
+  - High-accuracy Speech-to-Text (STT) and low-latency Text-to-Speech (TTS) with local Windows SAPI fallback.
 - **Safe Tool Execution & Controlled PC Actions**:
   - `get_system_info`: Real-time CPU, RAM, disk, and Windows OS metrics.
   - `open_application`: Safe launching of approved desktop applications (Chrome, Notepad, VS Code, Calc, Explorer) via strict whitelist without shell execution.
@@ -50,7 +40,7 @@ The core project supports:
   - `manage_volume`: Audio level inspection (`safe`) and confirmation-required level setting (`manage_volume:set`) via Windows Core Audio COM API.
   - `capture_screenshot`: In-memory screen capture with structured dimensions and byte metadata, avoiding unprompted disk writes or premature vision model invocation.
   - `get_active_window`: Real-time foreground active window title and process identification via Windows API.
-  - `web_search`: Safe, structured web search returning titles, canonical URLs, concise informative snippets, and source domains (bounded structured queries without arbitrary webpage fetching or heavy browser execution).
+  - `web_search`: Safe, structured web search returning titles, canonical URLs, snippets, and source domains.
 - **Security & Permissions**: Application-enforced security boundaries completely independent of LLM directives. Zero arbitrary shell execution, zero arbitrary HTTP requests, zero arbitrary URL fetching, zero browser automation.
 
 ---
@@ -106,6 +96,11 @@ The core project supports:
    python scripts/test_web_search.py
    ```
 
+9. **Verify wake word & hands-free activation**:
+   ```powershell
+   python scripts/test_wake_word.py
+   ```
+
 ---
 
 ## Project Structure
@@ -125,7 +120,8 @@ Personal AI assistant/
 │   ├── run_assistant.py    # Interactive text assistant CLI (M1)
 │   ├── test_voice_assistant.py # Microphone & speaker verification (M2)
 │   ├── test_tools.py       # Safe PC tools verification (M3 & M4)
-│   └── test_web_search.py  # Web intelligence verification (M5)
+│   ├── test_web_search.py  # Web intelligence verification (M5)
+│   └── test_wake_word.py   # Hands-free & wake-word verification (M6)
 ├── src/                    # Application source code (src/ layout)
 │   ├── agent/              # Orchestrator and conversation context
 │   │   ├── context/        # ConversationContext with sliding window & tool history
@@ -142,8 +138,14 @@ Personal AI assistant/
 │   │   ├── executor/       # ToolExecutor with argument validation & timing
 │   │   ├── web/            # Web tools (WebSearchTool)
 │   │   └── windows/        # Safe Windows tools (system info, app launcher, files, URL, folder, media, volume, screenshot, active window)
-│   └── voice/              # Audio capture, STT, TTS, and VoiceAssistant adapter (M2)
-└── tests/                  # Test suite (304 passed, 1 skipped, 0 failed)
+│   └── voice/              # Audio capture, STT, TTS, state machine & wake word (M2, M6)
+│       ├── audio/          # DeviceManager, AudioRecorder, AudioPlayer
+│       ├── interfaces/     # STTProvider, TTSProvider protocols, AudioData, exceptions
+│       ├── service/        # VoiceAssistant adapter & VoiceStateMachine
+│       ├── stt/            # Whisper & Mock STT providers
+│       ├── tts/            # SAPI, OpenAI & Mock TTS providers
+│       └── wake/           # WakeWordDetector protocol, openWakeWord & Mock detectors (M6)
+└── tests/                  # Test suite (344 passed, 1 skipped, 0 failed)
 ```
 
 ---

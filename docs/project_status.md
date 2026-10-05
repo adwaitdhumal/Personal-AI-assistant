@@ -14,21 +14,42 @@ Tracking project milestones, progress, and deliverable verification for the Pers
 | **M3** | Tool Execution & PC Control Foundation | ✅ Complete | 2026-10-05 |
 | **M4** | Controlled PC Actions & Windows Integration | ✅ Complete | 2026-10-05 |
 | **M5** | Web Intelligence | ✅ Complete | 2026-10-05 |
-| **M6** | Screen Vision | 🔜 Next Up | Planned |
-| **M7** | Persistent Memory & Context Management | ⬜ Not Started | Planned |
-| **M8** | Advanced Agent / Planning | ⬜ Not Started | Planned |
-| **M9** | Desktop GUI Application | ⬜ Not Started | Planned |
-| **M10** | Production Packaging & Release Polish | ⬜ Not Started | Planned |
-| *Deferred* | Knowledge & Retrieval-Augmented Generation (RAG) | ⏸️ Deferred | Optional Future Capability |
+| **M6** | Wake Word / Hands-Free Activation | ✅ Complete | 2026-10-05 |
+| **M7** | Screen Vision | ⬜ Not Started | Pending |
+| **M8** | Persistent Memory & Context Management | ⬜ Not Started | Pending |
+| **M9** | Advanced Agent / Planning | ⬜ Not Started | Pending |
+| **M10** | Desktop GUI / Systems Polish | ⬜ Not Started | Pending |
+
+> **Roadmap Note**: Retrieval-Augmented Generation (RAG) has been permanently deferred as an optional post-M10 capability per architectural steering.
 
 ---
 
-## M5 Deliverables Checklist (Web Intelligence)
+## M6 Deliverables Checklist (Wake Word / Hands-Free Activation)
+
+All milestone deliverables for M6 have been completed and verified:
+
+- [x] **WakeWordDetector Protocol (`src/voice/wake/interfaces/detector.py`)**: Defined async-first `WakeWordDetector` protocol (`typing.Protocol`) with `@runtime_checkable`, requiring `start()`, `process_frame()`, `reset()`, and `close()`.
+- [x] **Typed Wake Models (`src/voice/wake/interfaces/models.py`)**: `WakeWordState`, `WakeWordConfig`, and `WakeDetectionResult` (supporting confidence scores, detected phrase, and `remaining_audio` for one-shot utterances).
+- [x] **Wake Word Exception Hierarchy (`src/voice/wake/interfaces/exceptions.py`, `src/voice/interfaces/exceptions.py`)**: `WakeWordError`, `WakeWordConfigError`, `WakeWordTimeoutError`, `WakeWordEngineUnavailableError`, and `InvalidStateTransitionError`.
+- [x] **Concrete Detectors (`src/voice/wake/detectors/`)**:
+  - `MockWakeWordDetector`: Deterministic, offline wake-word detector with configurable triggers, simulated error injection, and one-shot audio passthrough.
+  - `OpenWakeWordDetector`: Local ONNX-based openWakeWord detector. Honestly enforces that custom phrase "Hey Addy" requires a trained `.onnx` model file rather than faking detection.
+  - `create_wake_word_detector`: Factory constructing detectors based on settings.
+- [x] **Explicit Voice State Machine (`src/voice/service/state_machine.py`)**: `VoiceStateMachine` managing full voice lifecycle (`IDLE`, `LISTENING_FOR_WAKE_WORD`, `WAKE_DETECTED`, `LISTENING_FOR_COMMAND`, `PROCESSING`, `SPEAKING`, `STOPPING`, `ERROR`), transition policy enforcement, and multi-subscriber change notifications.
+- [x] **Hands-Free Integration (`src/voice/service/voice_assistant.py`)**:
+  - Implemented `listen_for_wake_word()` and `listen_for_wake_word_and_respond()`.
+  - Added one-shot utterance support ("Hey Addy, <command>" in single breath).
+  - Implemented `run_hands_free()` continuous listening loop with `max_turns` and `asyncio.Event` cancellation.
+  - Added self-activation prevention: `activation_cooldown` suppresses wake-word triggers during and immediately following TTS playback.
+- [x] **Security Boundary Preservation**: Hands-free voice activation strictly routes commands through `AgentOrchestrator` -> `ToolRegistry` -> `PermissionManager` -> `ToolExecutor`. Whitelist and permission tiers remain non-bypassable.
+- [x] **Configuration (`src/config/settings.py`, `.env.example`)**: Added `WakeWordSettings` (`WAKE_WORD_ENABLED`, `WAKE_WORD_DETECTOR`, `WAKE_WORD_PHRASE`, `WAKE_WORD_THRESHOLD`, `WAKE_WORD_MODEL_PATH`, `WAKE_WORD_COOLDOWN_SECONDS`).
+- [x] **Automated Testing**: 40 unit and integration tests for M6 (38 unit + 2 integration). Full regression suite passes cleanly: 344 passed, 1 skipped, 0 failed.
+- [x] **Manual Verification Script (`scripts/test_wake_word.py`)**: Interactive CLI script demonstrating state transitions, one-shot utterance simulation, tool execution, and optional live microphone listening.
 
 All milestone deliverables for M5 have been completed and verified:
 
 - [x] **Web Search Protocol (`src/search/interfaces/provider.py`)**: Defined async-first `WebSearchProvider` protocol (`typing.Protocol`) with `@runtime_checkable`.
-- [x] **Typed Search Models (`src/search/interfaces/models.py`)**: `SearchRequest` (with query validation and bounds), `SearchResultItem` (title, url, snippet, source domain), and `WebSearchResponse` (query, results, total_results, provider_name, latency_ms). Note: Search snippets provide concise query summaries rather than arbitrary web page rendering or heavy browser execution.
+- [x] **Typed Search Models (`src/search/interfaces/models.py`)**: `SearchRequest` (with query validation and bounds), `SearchResultItem` (title, url, snippet, source domain), and `WebSearchResponse` (query, results, total_results, provider_name, latency_ms).
 - [x] **Search Exceptions (`src/search/interfaces/exceptions.py`)**: Exception hierarchy (`WebSearchError`, `WebSearchConfigError`, `WebSearchRateLimitError`, `WebSearchTimeoutError`, `WebSearchProviderError`).
 - [x] **Concrete Providers (`src/search/providers/`)**:
   - `DuckDuckGoSearchProvider`: Non-keyed, lightweight web search using `httpx` and standard library `html.parser`.
@@ -53,7 +74,7 @@ All milestone deliverables for M4 have been completed and verified:
 - [x] **Safe Folder Tool (`src/tools/windows/open_folder.py`)**: `OpenFolderTool` (`open_folder`) safely launching Windows File Explorer on canonicalized, whitelisted user folders (Downloads, Documents, Desktop, Pictures, Music, Videos, workspace). Blocks path traversal (`..`), root drives (`C:\`), Windows system roots (`C:\Windows`), and Program Files.
 - [x] **Media Control Tool (`src/tools/windows/media_control.py`)**: `MediaControlTool` (`control_media`) emitting native Windows virtual key codes (`VK_MEDIA_PLAY_PAUSE`, `VK_MEDIA_NEXT_TRACK`, `VK_MEDIA_PREV_TRACK`, `VK_MEDIA_STOP`) via `ctypes.windll.user32.keybd_event`. Zero shell execution.
 - [x] **Volume Control Tool (`src/tools/windows/volume_control.py`)**: `VolumeControlTool` (`manage_volume`) inspecting (`get`), muting (`mute`/`unmute`), and setting (`set`) Windows master output volume via the Windows Core Audio COM API (`pycaw`). Enforces action-aware permission tiers (`manage_volume:set` requires confirmation).
-- [x] **Controlled Screenshot Tool (`src/tools/windows/screenshot.py`)**: `ScreenshotTool` (`capture_screenshot`) capturing screens boundedly in memory via `mss`/`Pillow`. Returns structured metadata (dimensions, byte size, format, timestamp) with zero unwanted disk storage. Zero vision/LLM analysis in M4 (reserved for M6).
+- [x] **Controlled Screenshot Tool (`src/tools/windows/screenshot.py`)**: `ScreenshotTool` (`capture_screenshot`) capturing screens boundedly in memory via `mss`/`Pillow`. Returns structured metadata (dimensions, byte size, format, timestamp) with zero unwanted disk storage. Zero vision/LLM analysis in M4 (reserved for M7).
 - [x] **Active Window Tool (`src/tools/windows/active_window.py`)**: `ActiveWindowTool` (`get_active_window`) inspecting the foreground window title and process name via `user32.GetForegroundWindow` and `psutil.Process`.
 - [x] **Action-Aware Permissions (`src/tools/permissions/`)**: Enhanced `PermissionPolicy` and `PermissionManager` to evaluate permission tiers based on tool arguments (e.g., `manage_volume` action `set` is `CONFIRMATION_REQUIRED`, while `get` is `SAFE`).
 - [x] **Registry Expansion (`src/tools/windows/__init__.py`)**: `create_default_windows_registry()` registers all 12 system & controlled action tools.

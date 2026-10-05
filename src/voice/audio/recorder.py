@@ -71,3 +71,23 @@ class AudioRecorder:
             channels=self.channels,
             sample_width=2,
         )
+
+    async def record_chunk(self, duration: float = 0.1) -> AudioData:
+        """Record a short chunk of audio into in-memory AudioData."""
+        return await self.record(duration=duration)
+
+    async def stream_chunks(
+        self,
+        chunk_duration: float = 0.1,
+    ):
+        """Continuously yield in-memory AudioData chunks from the microphone.
+
+        Args:
+            chunk_duration: Duration of each chunk in seconds (default 100ms).
+
+        Yields:
+            AudioData chunks for real-time wake word processing.
+        """
+        while True:
+            yield await self.record(duration=chunk_duration)
+

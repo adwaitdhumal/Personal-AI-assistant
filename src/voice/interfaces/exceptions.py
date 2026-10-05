@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 
+class VoiceError(Exception):
+    """Root base exception for all voice, audio, and wake-word operations."""
+
+
 # --- Audio Hardware / I/O Exceptions ---
 
-class AudioError(Exception):
+class AudioError(VoiceError):
     """Base exception for all audio capture and playback operations."""
 
 
@@ -19,7 +23,7 @@ class EmptyAudioError(AudioError):
 
 # --- Speech-to-Text Exceptions ---
 
-class STTError(Exception):
+class STTError(VoiceError):
     """Base exception for all speech-to-text operations."""
 
 
@@ -51,7 +55,7 @@ class STTTimeoutError(STTProviderError):
 
 # --- Text-to-Speech Exceptions ---
 
-class TTSError(Exception):
+class TTSError(VoiceError):
     """Base exception for all text-to-speech operations."""
 
 
@@ -79,3 +83,10 @@ class TTSRateLimitError(TTSProviderError):
 
 class TTSTimeoutError(TTSProviderError):
     """Raised when a TTS request exceeds the allowed timeout threshold."""
+
+
+# --- Voice State Machine Exceptions (M6) ---
+
+class InvalidStateTransitionError(VoiceError):
+    """Raised when an illegal voice lifecycle state transition is attempted."""
+

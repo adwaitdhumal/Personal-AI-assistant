@@ -167,7 +167,63 @@ The tool architecture implements a strict defense-in-depth model guaranteeing th
         │                            │                            │
 DuckDuckGoSearchProvider    TavilySearchProvider        MockWebSearchProvider
 (Public zero-key endpoint)  (Agentic API key search)    (Deterministic tests)
+
+
+                               <<Protocol>>
+                            WakeWordDetector
+                       + start() -> None
+                       + process_frame(frame) -> WakeDetectionResult
+                       + reset() -> None
+                       + close() -> None
+                                      ▲
+                                      │
+                 +--------------------+--------------------+
+                 │                                         │
+       OpenWakeWordDetector                        MockWakeWordDetector
+   (Local ONNX-based openWakeWord)                (Deterministic testing)
 ```
+
+---
+
+## Voice State Machine Lifecycle (M6)
+
+Hands-free and push-to-talk voice interactions are governed by an explicit `VoiceStateMachine` enforcing valid state transitions and preventing invalid re-entrancy or hanging:
+
+```text
+               +---------------------------------------------------------+
+               │                                                         │
+               ▼                                                         │
+        +--------------+   Wake word listening   +-----------------------+---+
+        │     IDLE     │ --------------------->  │  LISTENING_FOR_WAKE_WORD  │
+        +--------------+                         +---------------------------+
+          │          ▲                                         │
+          │          │                                         │ Wake word detected
+          │          │                                         ▼
+          │          │       One-shot audio      +---------------------------+
+          │          │  +----------------------- │       WAKE_DETECTED       │
+          │          │  │                        +---------------------------+
+          │ Push-    │  │                                      │
+          │ to-talk  │  │                                      │ Two-step flow
+          ▼          │  ▼                                      ▼
+    +-----------------------+                    +---------------------------+
+    │      PROCESSING       │ <----------------- │   LISTENING_FOR_COMMAND   │
+    +-----------------------+   Command spoken   +---------------------------+
+               │
+               │ Response generated & synthesized
+               ▼
+        +--------------+
+        │   SPEAKING   │
+        +--------------+
+               │
+               │ Turn complete + Cooldown timer
+               ▼
+        +--------------+
+        │     IDLE     │
+        +--------------+
+```
+
+### Self-Activation Prevention
+During `SPEAKING` and for an explicit post-speech cooldown period (`activation_cooldown`), wake-word frame processing is suppressed to prevent the assistant from triggering on its own TTS audio output.
 
 ---
 
@@ -179,6 +235,7 @@ DuckDuckGoSearchProvider    TavilySearchProvider        MockWebSearchProvider
 - **Structured Logging**: `structlog` (v24.1+)
 - **HTTP Client**: `httpx` (v0.27+)
 - **Audio Capture & Synthesis**: `sounddevice` (v0.5+), `numpy` (v1.26+), Windows SAPI
+- **Wake Word Engine**: `openwakeword` (v0.6+), `onnxruntime` (v1.17+)
 - **OS & System Metrics**: `psutil` (v5.9+), `ctypes` (Win32 user32 APIs)
 - **Windows Core Audio**: `pycaw` (COM API volume management)
 - **Display Capture**: `mss` (v10.0+), `pillow` (v10.0+)

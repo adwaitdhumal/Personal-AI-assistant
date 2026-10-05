@@ -418,18 +418,18 @@ We implement:
 Accepted
 
 ### Context
-Providing screen capture capability in M4 must not inadvertently trigger uncontrolled disk accumulation of image files or premature vision/multimodal LLM analysis, which is scheduled for M6.
+Providing screen capture capability in M4 must not inadvertently trigger uncontrolled disk accumulation of image files or premature vision/multimodal LLM analysis, which is scheduled for M7.
 
 ### Decision
 We implement `ScreenshotTool` with the following constraints:
 1. Screen frames are grabbed via `mss` (with `PIL.ImageGrab` fallback) and kept in memory as bytes.
 2. The tool returns structured capture metadata (dimensions, byte size, format, timestamp) to the agent context.
 3. Permanent disk persistence is disabled by default; if an explicit path is requested, path traversal is verified and blocked.
-4. Multimodal LLM analysis is explicitly deferred to M6 (Screen Vision).
+4. Multimodal LLM analysis is explicitly deferred to M7.
 
 ### Consequences
-- **Positive**: Lightweight, bounded resource consumption with no unprompted disk writes; maintains clear architectural boundaries between M4 (capture) and M6 (understanding).
-- **Negative**: The agent cannot "see" or describe the screenshot content until M6.
+- **Positive**: Lightweight, bounded resource consumption with no unprompted disk writes; maintains clear architectural boundaries between M4 (capture) and M7 (understanding).
+- **Negative**: The agent cannot "see" or describe the screenshot content until M7.
 
 ---
 
@@ -454,7 +454,7 @@ We introduce a structured web intelligence subsystem with strict boundaries:
 2. **Explicit, Typed Tool Boundary (`WebSearchTool`)**:
    - The LLM interacts with the web solely through the explicit `web_search` tool registered in `ToolRegistry`.
    - The tool strictly validates the query (non-empty, capped at 500 characters) and bounds the result limit (1 to 10 results, default 5).
-   - Returns structured metadata: title, canonical URL, concise informative snippet/summary, and source domain. Arbitrary webpage body crawling and clientside JavaScript rendering are intentionally deferred to prevent sandbox escape and heavy browser bloat.
+   - Returns structured metadata: title, canonical URL, snippet, and source domain.
 3. **Security Boundary Enforcement**:
    - Zero arbitrary HTTP request capabilities are granted to the model.
    - Zero shell commands, subprocess networking, or curl/PowerShell invocations are permitted.
@@ -467,23 +467,94 @@ We introduce a structured web intelligence subsystem with strict boundaries:
 
 ---
 
-## ADR-024: Deferral of Knowledge & RAG in Favor of Desktop Screen Vision (M6)
+## ADR-024: Local Wake Word Architecture and Passive Listening Privacy Boundary
 
 ### Status
 Accepted
 
 ### Context
-The original roadmap included a Knowledge & Retrieval-Augmented Generation (RAG) milestone immediately following Web Intelligence. However, this project is fundamentally an agentic Windows desktop assistant (a Siri-like desktop agent), not an enterprise document question-answering tool. The highest-value next step for desktop integration is multimodal screen vision (interpreting active windows, desktop states, and screenshot context), followed by persistent memory and planning.
+A hands-free desktop assistant must detect when the user addresses it without requiring a physical push-to-talk button. However, constantly streaming ambient microphone audio to a cloud STT provider (e.g., OpenAI Whisper) violates user privacy, incurs continuous network bandwidth and cloud API costs, and introduces latency.
 
 ### Decision
-We adjust the milestone sequence:
-1. Milestone 6 is designated as **Screen Vision** (multimodal vision understanding of desktop screenshots, active window context, and visual ground truth).
-2. Knowledge & Retrieval-Augmented Generation (RAG) over personal documents is deferred as an optional future capability.
-3. The revised sequence is: M5 (Web Intelligence) → M6 (Screen Vision) → M7 (Persistent Memory) → M8 (Advanced Agent / Planning) → M9 (Desktop GUI) → M10 (Release Polish).
+We introduce a local, privacy-first wake word detection subsystem:
+1. Passive ambient audio frames are processed **100% locally on-device**.
+2. Zero audio frames are transmitted over the network or sent to cloud STT providers until a valid wake word detection event has occurred with sufficient confidence.
+3. We establish the `WakeWordDetector` protocol (`typing.Protocol`) with `@runtime_checkable` defining `start()`, `process_frame(frame) -> WakeDetectionResult`, `reset()`, and `close()`.
+4. Audio recording chunks are generated in memory and inspected frame-by-frame (80ms standard frames at 16kHz 16-bit mono PCM).
 
 ### Consequences
-- **Positive**: Aligns immediate milestone development with core desktop assistant workflows; leverages M4's `capture_screenshot` and `get_active_window` tools directly; avoids building heavy vector database infrastructure premature to user needs.
-- **Negative**: Personal document indexing is not available in the near term unless retrieved via local file search tools.
+- **Positive**: Absolute privacy guarantee for the user; zero network traffic during passive listening; negligible local CPU impact.
+- **Negative**: Local wake word engines require local compute/ONNX runtime and calibrated acoustic models.
+
+---
+
+## ADR-025: Explicit Voice State Machine for Hands-Free and Push-to-Talk Interactions
+
+### Status
+Accepted
+
+### Context
+Hands-free voice assistants involve asynchronous audio acquisition, wake detection, command capture, STT transcription, LLM orchestration, tool execution, and audio playback. Managing this with ad-hoc boolean flags creates race conditions, re-entrancy bugs, hangs, and unpredictable behavior when audio devices disconnect or transitions fail.
+
+### Decision
+We introduce `VoiceStateMachine` (`src/voice/service/state_machine.py`) with explicit states:
+- `IDLE`: Dormant state.
+- `LISTENING_FOR_WAKE_WORD`: Actively streaming microphone frames to local wake word detector.
+- `WAKE_DETECTED`: Wake word recognized; transitioning to command capture.
+- `LISTENING_FOR_COMMAND`: Recording user intent (for two-step interaction).
+- `PROCESSING`: Transcribing audio and executing agent/orchestrator reasoning.
+- `SPEAKING`: Playing synthesized speech response.
+- `STOPPING`: Graceful teardown.
+- `ERROR`: Error containment state.
+
+Every state transition is validated against `ALLOWED_TRANSITIONS`. Unauthorized transitions raise `InvalidStateTransitionError`. Observers can subscribe to state change events.
+
+### Consequences
+- **Positive**: Completely deterministic lifecycle; clean testing; transparent UI/CLI logging of state changes; impossible to enter illegal states.
+- **Negative**: All audio control loops must explicitly coordinate with the state machine.
+
+---
+
+## ADR-026: Self-Activation Prevention via Post-Speech Cooldown
+
+### Status
+Accepted
+
+### Context
+When the assistant plays its synthesized response through the computer's speakers, the microphone records the speaker audio. If the assistant utters the wake phrase or similar phonemes, or if acoustic echo is present, the wake word detector can self-trigger, creating an infinite speech-response loop.
+
+### Decision
+We implement a multi-layered acoustic self-activation prevention mechanism:
+1. Wake word frame processing is paused whenever the state machine is in `SPEAKING` or `PROCESSING` state.
+2. Following completion of speech playback, an explicit `activation_cooldown` timer (default 0.5s - 1.0s, configurable) is enforced before transitioning back to `LISTENING_FOR_WAKE_WORD`.
+3. Any residual audio in recording queues is discarded upon returning to the listening state.
+
+### Consequences
+- **Positive**: Prevents feedback loops and accidental self-triggers from desktop speaker playback.
+- **Negative**: The user must wait ~0.5s after the assistant stops speaking before issuing a new wake word.
+
+---
+
+## ADR-027: Honest "Hey Addy" Wake Word Support & openWakeWord Custom Model Requirement
+
+### Status
+Accepted
+
+### Context
+The assistant's canonical wake word is "Hey Addy". `openWakeWord` is an excellent open-source, local, ONNX-based wake word engine, but its built-in pre-trained models only cover fixed phrases (e.g. "hey jarvis", "alexa", "hey mycroft"). It does not include pre-trained weights for "Hey Addy".
+
+Naïve implementations might fake wake detection by pretending standard models detect "Hey Addy", or use regex heuristics on cloud STT transcripts. Doing so compromises engineering integrity, privacy (by streaming all audio to cloud STT), and architectural transparency.
+
+### Decision
+We enforce transparent, honest wake word handling:
+1. `OpenWakeWordDetector` explicitly inspects requested phrases. If "Hey Addy" (or any non-default phrase) is configured without a valid custom trained `.onnx` model file path (`WAKE_WORD_MODEL_PATH`), it raises `WakeWordConfigError` explaining that openWakeWord requires a trained model for custom phrases.
+2. For development, integration testing, and CI, `MockWakeWordDetector` provides full simulation of wake triggers, one-shot audio passthrough, and confidence scoring.
+3. In documentation and completion reports, we explicitly declare whether "Hey Addy" is out-of-the-box pre-trained (NO) and provide the clear recipe for training/loading a custom openWakeWord ONNX model.
+
+### Consequences
+- **Positive**: Zero deception; robust error messaging guide users on how to deploy custom models; testing remains 100% deterministic and offline.
+- **Negative**: Out-of-the-box live testing with openWakeWord requires either training a custom model or using an available built-in phrase (e.g. "hey jarvis").
+
 
 
 

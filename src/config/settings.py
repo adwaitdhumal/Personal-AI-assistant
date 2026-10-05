@@ -129,6 +129,26 @@ class WebSearchSettings(BaseSettings):
     base_url: str | None = None
 
 
+class WakeWordSettings(BaseSettings):
+    """Wake-word detector configuration (M6)."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="WAKE_WORD_",
+        frozen=True,
+    )
+
+    enabled: bool = True
+    detector: str = "mock"  # "mock", "openwakeword"
+    phrase: str = "Hey Addy"
+    sensitivity: float = Field(default=0.5, ge=0.0, le=1.0)
+    cooldown_seconds: float = Field(default=2.0, ge=0.0, le=30.0)
+    model_path: str | None = None
+    device_index: int | None = None
+    prompt_on_activation: bool = True
+    activation_prompt_text: str = "Yes?"
+    command_timeout: float = Field(default=5.0, ge=1.0, le=30.0)
+
+
 class AppSettings(BaseSettings):
     """Root application settings.
 
@@ -155,6 +175,7 @@ class AppSettings(BaseSettings):
     tts: TTSSettings = Field(default_factory=TTSSettings)
     audio: AudioSettings = Field(default_factory=AudioSettings)
     search: WebSearchSettings = Field(default_factory=WebSearchSettings)
+    wake_word: WakeWordSettings = Field(default_factory=WakeWordSettings)
 
     @field_validator("app_env", mode="before")
     @classmethod

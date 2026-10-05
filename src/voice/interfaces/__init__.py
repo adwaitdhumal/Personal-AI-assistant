@@ -14,6 +14,8 @@ from src.voice.interfaces.exceptions import (
     TTSProviderError,
     TTSRateLimitError,
     TTSTimeoutError,
+    VoiceError,
+    InvalidStateTransitionError,
 )
 from src.voice.interfaces.models import AudioData, STTResponse, TTSResponse
 from src.voice.interfaces.stt import STTProvider
@@ -24,6 +26,7 @@ __all__ = [
     "AudioDeviceError",
     "AudioError",
     "EmptyAudioError",
+    "InvalidStateTransitionError",
     "STTAuthenticationError",
     "STTError",
     "STTProvider",
@@ -38,4 +41,6 @@ __all__ = [
     "TTSRateLimitError",
     "TTSResponse",
     "TTSTimeoutError",
+    "VoiceError",
 ]
+
