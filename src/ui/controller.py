@@ -1,3 +1,4 @@
+
 """Activation UI Controller.
 
 Subscribes to VoiceStateMachine state transitions and drives

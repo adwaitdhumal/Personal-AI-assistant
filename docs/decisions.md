@@ -584,41 +584,45 @@ We introduce a decoupled, non-intrusive Ambient Activation UI Overlay:
 
 ---
 
-## ADR-029: Organic Multi-Emitter Diffused Light Field Siri-Style Ambient Activation Renderer (M6.2 Redesign)
+## ADR-029: Pure 2D Floating Organic Light Clouds on Inward Rounded Track (M6.2 Siri-Style Ambient Redesign)
 
 ### Status
 Accepted
 
 ### Context
-Previous attempts at ambient activation utilized perimeter strip bands along the four screen edges. Even with multi-step gradients and alpha feathering, four-sided strips inevitably read as a rectangular glowing frame or LED border rather than true atmospheric light. The user perceived a geometric box rather than the natural, diffused, flowing energy field characteristic of modern ambient interfaces (e.g., Apple Siri).
+Previous implementations of the ambient activation UI suffered from a persistent perceptual defect: the visual output was perceived as an illuminated rectangular frame or border around the monitor. This occurred because:
+1. Emitters were placed directly along the outer screen perimeter ($y \approx 0$), making the monitor bezel the point of maximum intensity.
+2. Too many emitters or overly large sigma spreads covered 100% of the perimeter without dark regions, forcing the human eye to trace a continuous box.
+3. Piecewise linear distance formulas and 90-degree rectangle corners created diagonal 45-degree creases.
+4. Single-color state overrides (e.g., all cyan for listening, all purple for speaking, all red for error) destroyed organic color blending.
 
 ### Decision
-We abandoned perimeter strip lines and redesigned the visual renderer around an **Organic Multi-Emitter Diffused Light Field Model**:
-1. **Multiple Floating 2D Anisotropic Emitters**:
-   - 5 independent light fields drift along the screen perimeter at varying velocities with harmonic phase wander.
-   - Light fields are parameterized as large, soft 2D anisotropic Gaussians ($\sigma_{\parallel} \approx 420\text{px}$, $\sigma_{\perp} \approx 200\text{px}$).
-   - Non-uniform lighting: at any moment, some perimeter regions glow brightly with billowing clouds of light while others remain dim or dark.
-2. **Optical Additive & Screen Blending**:
-   - Overlapping light fields mix additively using screen blending: Neon Violet (`#8A2BE2`), Radiant Magenta (`#FF0099`), Glowing Cyan (`#00F0FF`), Electric Azure (`#1E88E5`), and Sunset Peach (`#FF4081`).
-   - Merging fields glow with greater luminosity and rich color transitions, continuously changing over time.
-3. **Smooth Super-Ellipse Falloff (Zero Corner Creases)**:
-   - Replaced piecewise linear edge distances with a $p=4$ super-ellipse smoothstep falloff.
-   - Eliminates 45-degree diagonal creases and sharp 90-degree corners, producing soft, organic curved contours.
-   - The screen center ($>200$px from edges) is strictly zero alpha, ensuring underlying applications (Brave browser, IDEs, terminals) remain 100% visible, focused, and click-through (`WS_EX_TRANSPARENT | WS_EX_NOACTIVATE`).
-4. **Button-Origin 4-Phase Activation**:
-   - **Phase A (Origin Bloom)**: Localized radiant bloom appears directly at `(origin_x, origin_y)`.
-   - **Phase B (Wave Expansion)**: Rapidly expands outward across the display as a traveling light wave ring.
-   - **Phase C (Perimeter Ignition)**: Wavefront reaches the screen edges and ignites the perimeter light fields.
-   - **Phase D (Ambient Takeover)**: Wavefront dissipates from the center, leaving it 100% transparent while edge light fields flow into `LISTENING` mode.
-5. **High-Performance Hardware Upscaling Pipeline**:
-   - Computes light fields on a downscaled memory buffer ($512 \times 288$) in NumPy.
-   - Hardware bilinear upscaled to full display resolution using Win32 GDI `StretchBlt(HALFTONE)`.
-   - Composited via Windows DWM `UpdateLayeredWindow(ULW_ALPHA)`.
-   - Frame render time averages **15 ms** (65+ FPS capable) with under 8% CPU usage.
+We redesigned the ambient renderer around **Pure 2D Floating Organic Light Clouds on an Inward Rounded Track**:
+1. **Inward Peak Luminance Profile**:
+   - Cloud emitter trajectories are shifted inward ($d_{\text{inward}} \approx 42\text{px}$ in downscaled space, $\approx 150\text{px}$ physical display).
+   - The visual energy peak floats inside the display, while luminance smoothly diffuses outward toward the bezel (reaching soft moderate values $\le 0.4$) and inward toward the center (diffusing to 0 at $d > 110\text{px}$).
+   - Completely eliminates the perception of an LED border strip.
+2. **Smooth Rounded Track Geometry ($r_{\text{corner}} = 50\text{px}$)**:
+   - Eliminates 90-degree corners and linear edge piecewise seams.
+   - Cloud coordinates and dynamic orientations $(\sigma_x, \sigma_y)$ adapt continuously to track tangent vectors $(t_x, t_y)$ through circular corner arcs.
+3. **Wide Dark/Transparent Perimeter Gaps**:
+   - Restricts active clouds to 4 well-spaced entities with localized spreads ($\sigma_{\parallel} \approx 86-95\text{px}$, $\sigma_{\perp} \approx 35-40\text{px}$).
+   - Ensures $>55\%$ of the perimeter is strictly zero or near-zero alpha at any given frame.
+4. **Permanent Multi-Color Palette in ALL States**:
+   - Every state maintains simultaneous organic hues: Radiant Magenta (`[255, 30, 160]`), Electric Cyan (`[0, 235, 240]`), Neon Violet (`[150, 45, 255]`), and Electric Blue (`[40, 135, 255]`).
+   - States modulate motion dynamics, pulse frequencies, and energy rather than enforcing monochromatic tints.
+   - `SPEAKING` features an asynchronous speech cadence where each cloud pulses out of phase to mimic living voice cadence without unison perimeter flashing.
+   - `ERROR` shifts clouds to a multi-hued warm palette (Crimson, Amber, Coral, Carmine) separated by dark gaps.
+5. **Button-Origin 4-Phase Activation**:
+   - Origin bloom expands into a soft traveling wavefront ring before igniting the drifting perimeter clouds, culminating in smooth ambient takeover.
+6. **Zero-Focus Full Click-Through Performance**:
+   - $512 \times 288$ NumPy calculation buffer + GDI `StretchBlt(HALFTONE)` bilinear hardware upscaling + DWM `UpdateLayeredWindow(ULW_ALPHA)`.
+   - Smooth $p=4$ super-ellipse center cutout strictly ensures 100% transparent click-through center (`WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`).
+   - Runs at 65+ FPS with $<8\%$ CPU.
 
 ### Consequences
-- **Positive**: Produces genuine Siri-style organic diffused ambient light; zero rectangular borders or sharp creases; smooth button-origin wave expansion; 65+ FPS performance; zero focus stealing.
-- **Negative**: Live rendering requires Windows DWM; headless fallback active in CI environments.
+- **Positive**: Authentically achieves soft, organic, floating Siri-style ambient light without any rectangular border appearance; breaks all geometric symmetries; preserves click-through desktop interactivity.
+- **Negative**: Win32 GDI/DWM specific; headless fallback mode utilized for automated CI pipelines.
 
 
 

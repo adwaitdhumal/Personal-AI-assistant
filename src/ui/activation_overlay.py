@@ -142,28 +142,28 @@ HALFTONE = 3
 
 
 # -----------------------------------------------------------------------------
-# Light Field Emitter Model
+# Organic Light Cloud Model
 # -----------------------------------------------------------------------------
 
-class LightFieldEmitter:
-    """An independent organic floating light source traveling around the screen perimeter."""
+class OrganicLightCloud:
+    """An independent organic floating 2D Gaussian light source hovering near the perimeter."""
 
     def __init__(
         self,
         color_rgb: list[float],
+        init_s: float,
         speed: float,
-        perim_pos: float,
-        sigma_along: float = 140.0,
-        sigma_inward: float = 68.0,
-        max_alpha: float = 0.98,
+        sig_parallel: float = 92.0,
+        sig_perp: float = 38.0,
+        base_alpha: float = 0.88,
         phase: float = 0.0,
     ) -> None:
         self.color = np.array(color_rgb, dtype=np.float32)  # [R, G, B]
+        self.init_s = init_s
         self.speed = speed
-        self.perim_pos = perim_pos
-        self.sigma_along = sigma_along
-        self.sigma_inward = sigma_inward
-        self.max_alpha = max_alpha
+        self.sig_parallel = sig_parallel
+        self.sig_perp = sig_perp
+        self.base_alpha = base_alpha
         self.phase = phase
 
 
@@ -194,6 +194,20 @@ class AmbientActivationOverlay:
         self._calc_w = 512
         self._calc_h = 288
 
+        # Inward track distance and corner radius
+        self._d_inward = 42.0
+        self._r_corner = 50.0
+
+        # Track parameters
+        self._len_top = 0.0
+        self._len_right = 0.0
+        self._len_corner = 0.0
+        self._total_track = 0.0
+        self._x_min = 0.0
+        self._x_max = 0.0
+        self._y_min = 0.0
+        self._y_max = 0.0
+
         # Origin coordinates (for Phase A button-bloom activation)
         self._origin_x = self._config.origin_x
         self._origin_y = self._config.origin_y
@@ -217,27 +231,46 @@ class AmbientActivationOverlay:
         self._hbm_small = None
         self._p_small = None
 
-        # Pre-allocated small frame buffer
+        # Pre-allocated small frame buffer & grids
         self._small_arr: Optional[np.ndarray] = None
         self._acc_pre: Optional[np.ndarray] = None
         self._acc_a: Optional[np.ndarray] = None
-        self._smooth_mask: Optional[np.ndarray] = None
+        self._center_mask: Optional[np.ndarray] = None
+        self._x_grid: Optional[np.ndarray] = None
+        self._y_grid: Optional[np.ndarray] = None
 
-        # Organic emitters
-        self._emitters: list[LightFieldEmitter] = []
-        self._init_emitters()
+        # Organic clouds
+        self._clouds: list[OrganicLightCloud] = []
+        self._init_clouds()
 
-    def _init_emitters(self) -> None:
-        """Initialize radiant, organic Siri-style multi-color emitters."""
-        # Deep Neon Violet (#8A2BE2), Radiant Magenta (#FF0099), Glowing Cyan (#00F0FF),
-        # Electric Azure (#1E88E5), Warm Sunset Peach (#FF4081)
-        self._emitters = [
-            LightFieldEmitter([170, 45, 255], speed=32.0, perim_pos=80.0, phase=0.0),
-            LightFieldEmitter([255, 15, 170], speed=42.0, perim_pos=450.0, phase=1.7),
-            LightFieldEmitter([0, 245, 255], speed=28.0, perim_pos=900.0, phase=3.1),
-            LightFieldEmitter([35, 145, 255], speed=36.0, perim_pos=1250.0, phase=4.6),
-            LightFieldEmitter([255, 75, 140], speed=24.0, perim_pos=1500.0, phase=5.8),
+    def _init_clouds(self) -> None:
+        """Initialize radiant, organic Siri-style multi-color emitters with wide dark spacing."""
+        # Cloud 0: Radiant Magenta / Pink ([255, 30, 160])
+        # Cloud 1: Electric Cyan / Aqua ([0, 235, 240])
+        # Cloud 2: Deep Neon Violet ([150, 45, 255])
+        # Cloud 3: Luminous Electric Blue ([40, 135, 255])
+        self._clouds = [
+            OrganicLightCloud([255, 30, 160], init_s=80.0, speed=21.0, sig_parallel=95.0, sig_perp=38.0, base_alpha=0.88, phase=0.0),
+            OrganicLightCloud([0, 235, 240], init_s=420.0, speed=16.0, sig_parallel=88.0, sig_perp=36.0, base_alpha=0.90, phase=1.7),
+            OrganicLightCloud([150, 45, 255], init_s=720.0, speed=24.0, sig_parallel=92.0, sig_perp=40.0, base_alpha=0.86, phase=3.2),
+            OrganicLightCloud([40, 135, 255], init_s=980.0, speed=18.0, sig_parallel=86.0, sig_perp=35.0, base_alpha=0.84, phase=4.8),
         ]
+
+    def _init_track_geometry(self) -> None:
+        """Compute smooth rounded perimeter track geometry."""
+        W, H = self._calc_w, self._calc_h
+        d = self._d_inward
+        r = self._r_corner
+
+        self._x_min = d + r
+        self._x_max = W - d - r
+        self._y_min = d + r
+        self._y_max = H - d - r
+
+        self._len_top = self._x_max - self._x_min
+        self._len_corner = 0.5 * math.pi * r
+        self._len_right = self._y_max - self._y_min
+        self._total_track = 2.0 * self._len_top + 2.0 * self._len_right + 4.0 * self._len_corner
 
     # -------------------------------------------------------------------------
     # Public Interface
@@ -335,17 +368,18 @@ class AmbientActivationOverlay:
             self._screen_h = user32.GetSystemMetrics(1)
 
             # Downscaled render size (~1/3 resolution for high-performance organic diffusion)
-            self._calc_w = max(320, self._screen_w // 3)
-            self._calc_h = max(180, self._screen_h // 3)
+            self._calc_w = 512
+            self._calc_h = 288
+            self._init_track_geometry()
 
             # Default origin to bottom right if not specified
             if self._origin_x is None:
-                self._origin_x = self._screen_w - 80
+                self._origin_x = self._screen_w - 90
             if self._origin_y is None:
-                self._origin_y = self._screen_h - 80
+                self._origin_y = self._screen_h - 90
 
-            # 3. Pre-compute super-ellipse mask on downscaled grid
-            self._precompute_mask()
+            # 3. Pre-compute coordinate grids and center mask
+            self._precompute_grids_and_mask()
 
             # 4. Register window class
             self._hinst = kernel32.GetModuleHandleW(None)
@@ -479,18 +513,19 @@ class AmbientActivationOverlay:
         user32.ReleaseDC(0, hdc_screen)
         return hdc_mem, hbm, p_bits
 
-    def _precompute_mask(self) -> None:
-        """Pre-compute smooth super-ellipse mask on the downscaled grid."""
+    def _precompute_grids_and_mask(self) -> None:
+        """Pre-compute coordinate grids and smooth super-ellipse center cutout."""
         W, H = self._calc_w, self._calc_h
-        cy, cx = H / 2.0, W / 2.0
-        y, x = np.mgrid[0:H, 0:W].astype(np.float32)
-        u = np.abs(x - cx) / cx
-        v = np.abs(y - cy) / cy
+        self._y_grid, self._x_grid = np.mgrid[0:H, 0:W].astype(np.float32)
+
+        cx, cy = W / 2.0, H / 2.0
+        u = np.abs(self._x_grid - cx) / cx
+        v = np.abs(self._y_grid - cy) / cy
         p = 4.0
         r_norm = (u**p + v**p) ** (1.0 / p)
-        # Smoothstep between 0.65 and 0.95
-        t_val = np.clip((r_norm - 0.65) / (0.95 - 0.65), 0.0, 1.0)
-        self._smooth_mask = t_val * t_val * (3.0 - 2.0 * t_val)
+        # Smoothstep between 0.62 and 0.92
+        t_val = np.clip((r_norm - 0.62) / (0.92 - 0.62), 0.0, 1.0)
+        self._center_mask = t_val * t_val * (3.0 - 2.0 * t_val)
 
     def _pump_and_render_loop(self, user32: object, gdi32: object) -> None:
         """Main periodic message pump and high-FPS light field render loop."""
@@ -594,9 +629,84 @@ class AmbientActivationOverlay:
             new_state=new_state.value,
         )
 
+    def _get_track_point_and_tangent(self, s: float) -> tuple[float, float, float, float]:
+        """Compute (x, y) and unit tangent (tx, ty) along the smooth rounded perimeter track."""
+        if self._total_track <= 0:
+            return 40.0, 40.0, 1.0, 0.0
+
+        s = s % self._total_track
+        # 1. Top straight
+        if s < self._len_top:
+            return self._x_min + s, self._d_inward, 1.0, 0.0
+        s -= self._len_top
+
+        # 2. Top-right corner arc
+        if s < self._len_corner:
+            theta = (s / self._len_corner) * (0.5 * math.pi)
+            return (
+                self._x_max + self._r_corner * math.sin(theta),
+                self._y_min - self._r_corner * math.cos(theta),
+                math.cos(theta),
+                math.sin(theta),
+            )
+        s -= self._len_corner
+
+        # 3. Right straight
+        if s < self._len_right:
+            return self._calc_w - self._d_inward, self._y_min + s, 0.0, 1.0
+        s -= self._len_right
+
+        # 4. Bottom-right corner arc
+        if s < self._len_corner:
+            theta = (s / self._len_corner) * (0.5 * math.pi)
+            return (
+                self._x_max + self._r_corner * math.cos(theta),
+                self._y_max + self._r_corner * math.sin(theta),
+                -math.sin(theta),
+                math.cos(theta),
+            )
+        s -= self._len_corner
+
+        # 5. Bottom straight
+        if s < self._len_top:
+            return self._x_max - s, self._calc_h - self._d_inward, -1.0, 0.0
+        s -= self._len_top
+
+        # 6. Bottom-left corner arc
+        if s < self._len_corner:
+            theta = (s / self._len_corner) * (0.5 * math.pi)
+            return (
+                self._x_min - self._r_corner * math.sin(theta),
+                self._y_max + self._r_corner * math.sin(theta),
+                -math.cos(theta),
+                -math.sin(theta),
+            )
+        s -= self._len_corner
+
+        # 7. Left straight
+        if s < self._len_right:
+            return self._d_inward, self._y_max - s, 0.0, -1.0
+        s -= self._len_right
+
+        # 8. Top-left corner arc
+        theta = (s / self._len_corner) * (0.5 * math.pi)
+        return (
+            self._x_min - self._r_corner * math.cos(theta),
+            self._y_min - self._r_corner * math.sin(theta),
+            math.sin(theta),
+            -math.cos(theta),
+        )
+
     def _render_light_fields(self, time_sec: float) -> None:
         """Compute the organic floating 2D Gaussian light fields."""
-        if self._small_arr is None or self._acc_pre is None or self._acc_a is None or self._smooth_mask is None:
+        if (
+            self._small_arr is None
+            or self._acc_pre is None
+            or self._acc_a is None
+            or self._center_mask is None
+            or self._x_grid is None
+            or self._y_grid is None
+        ):
             return
 
         W, H = self._calc_w, self._calc_h
@@ -620,20 +730,16 @@ class AmbientActivationOverlay:
             speed_mult = 1.6
 
         elif state == OverlayVisualState.LISTENING:
-            global_alpha = 0.92
+            global_alpha = 0.85
             speed_mult = 1.0
 
         elif state == OverlayVisualState.PROCESSING:
-            global_alpha = 0.98
-            speed_mult = 2.4
+            global_alpha = 0.95
+            speed_mult = 2.2
 
         elif state == OverlayVisualState.SPEAKING:
-            # Speech cadence modulation
-            cadence = 0.70 + 0.30 * (
-                0.6 * math.sin(time_sec * 8.0) + 0.4 * math.sin(time_sec * 13.0)
-            )
-            global_alpha = 0.90 * cadence
-            speed_mult = 1.3
+            global_alpha = 0.88
+            speed_mult = 1.2
 
         elif state == OverlayVisualState.DEACTIVATING:
             deact_p = min(1.0, dt_state / 0.35)
@@ -645,63 +751,61 @@ class AmbientActivationOverlay:
                 return
 
         elif state == OverlayVisualState.ERROR:
-            global_alpha = 0.85 * (0.7 + 0.3 * math.sin(time_sec * 3.0))
-            speed_mult = 0.6
+            global_alpha = 0.88
+            speed_mult = 0.7
 
         else:
             global_alpha = 0.0
             speed_mult = 0.0
 
-        p_total = 2.0 * (W + H)
+        # Accumulate organic 2D Gaussian clouds
+        for k, cl in enumerate(self._clouds):
+            s_pos = (
+                cl.init_s
+                + cl.speed * speed_mult * time_sec
+                + 22.0 * math.sin(time_sec * 0.5 + cl.phase)
+            ) % self._total_track
+            x0, y0, tx, ty = self._get_track_point_and_tangent(s_pos)
 
-        # Accumulate organic emitters
-        for em in self._emitters:
-            pos = (
-                em.perim_pos
-                + em.speed * speed_mult * time_sec
-                + 30.0 * math.sin(time_sec * 0.7 + em.phase)
-            ) % p_total
+            # Compute dynamic sig_x and sig_y based on track orientation
+            sig_x = cl.sig_perp + (cl.sig_parallel - cl.sig_perp) * abs(tx)
+            sig_y = cl.sig_perp + (cl.sig_parallel - cl.sig_perp) * abs(ty)
 
-            # Get emitter coordinates
-            ex, ey, edge = self._get_emitter_coords(pos, W, H)
+            # Pulse / modulation per state
+            if state == OverlayVisualState.LISTENING:
+                pulse = 0.65 + 0.35 * math.sin(time_sec * 1.8 + cl.phase)
+            elif state == OverlayVisualState.PROCESSING:
+                pulse = 0.70 + 0.30 * math.sin(time_sec * 12.0 + cl.phase * 3.0)
+            elif state == OverlayVisualState.SPEAKING:
+                # Asynchronous speech cadence per cloud: different clouds pulse out of sync
+                pulse = 0.45 + 0.40 * math.sin(time_sec * 7.5 + cl.phase) * math.cos(time_sec * 13.0 + 2.0 * cl.phase)
+            elif state == OverlayVisualState.ERROR:
+                pulse = 0.70 + 0.30 * math.sin(time_sec * 2.8 + cl.phase)
+            else:
+                pulse = 0.8
 
-            pulse = 0.75 + 0.25 * math.sin(time_sec * 2.2 + em.phase)
-            if state == OverlayVisualState.PROCESSING:
-                pulse *= 0.85 + 0.15 * math.sin(time_sec * 14.0 + em.phase * 4.0)
-
-            intensity = em.max_alpha * pulse * global_alpha
+            intensity = cl.base_alpha * pulse * global_alpha
             if intensity <= 0.01:
                 continue
 
-            if edge in ("top", "bottom"):
-                sig_x = em.sigma_along
-                sig_y = em.sigma_inward * (0.9 + 0.2 * math.sin(time_sec * 1.5 + em.phase))
+            d_sq = ((self._x_grid - x0) ** 2) / (2.0 * sig_x**2) + ((self._y_grid - y0) ** 2) / (2.0 * sig_y**2)
+            g2d = np.exp(-d_sq) * intensity * self._center_mask
+
+            # In error state, shift palette to crimson, amber, coral per cloud
+            if state == OverlayVisualState.ERROR:
+                err_pal = [
+                    [255, 45, 65],
+                    [255, 125, 35],
+                    [225, 35, 95],
+                    [255, 85, 45],
+                ]
+                col = np.array(err_pal[k % len(err_pal)], dtype=np.float32)
             else:
-                sig_x = em.sigma_inward * (0.9 + 0.2 * math.sin(time_sec * 1.5 + em.phase))
-                sig_y = em.sigma_along
+                col = cl.color
 
-            x_min = max(0, int(ex - 2.5 * sig_x))
-            x_max = min(W, int(ex + 2.5 * sig_x))
-            y_min = max(0, int(ey - 2.5 * sig_y))
-            y_max = min(H, int(ey + 2.5 * sig_y))
-
-            if x_max <= x_min or y_max <= y_min:
-                continue
-
-            xs = np.arange(x_min, x_max, dtype=np.float32)
-            ys = np.arange(y_min, y_max, dtype=np.float32)[:, None]
-
-            gx = np.exp(-((xs - ex) ** 2) / (2.0 * sig_x**2))[None, :]
-            gy = np.exp(-((ys - ey) ** 2) / (2.0 * sig_y**2))
-            field_a = (gy * gx) * intensity * self._smooth_mask[y_min:y_max, x_min:x_max]
-
-            sub_a = self._acc_a[y_min:y_max, x_min:x_max]
-            self._acc_a[y_min:y_max, x_min:x_max] = sub_a + field_a - (sub_a * field_a)
-
-            # In ERROR state, shift color to warm amber/rose
-            em_col = em.color if state != OverlayVisualState.ERROR else np.array([255, 60, 60], dtype=np.float32)
+            self._acc_a = self._acc_a + g2d - (self._acc_a * g2d)
             for c in range(3):
-                self._acc_pre[y_min:y_max, x_min:x_max, c] += field_a * em_col[c]
+                self._acc_pre[..., c] += g2d * col[c]
 
         # ---------------------------------------------------------------------
         # Button-Origin Activation Bloom & Wavefront (Phases A, B, C, D)
@@ -712,58 +816,35 @@ class AmbientActivationOverlay:
             prog = self._activation_progress
 
             # Phase A: Origin Bloom (prog: 0.0 -> 0.35)
-            if prog < 0.40:
-                p_b = prog / 0.40
-                bloom_r = 15.0 + 25.0 * p_b
-                bloom_alpha = min(1.0, p_b * 3.0) * (1.0 - p_b * 0.3)
+            if prog < 0.35:
+                p_b = prog / 0.35
+                bloom_r = 14.0 + 20.0 * p_b
+                d_sq = (self._x_grid - ox) ** 2 + (self._y_grid - oy) ** 2
+                bloom = np.exp(-d_sq / (2.0 * bloom_r**2)) * min(1.0, p_b * 3.0)
+                bloom_col = np.array([245, 80, 255], dtype=np.float32)
+                self._acc_a = self._acc_a + bloom - (self._acc_a * bloom)
+                for c in range(3):
+                    self._acc_pre[..., c] += bloom * bloom_col[c]
 
-                x_min = max(0, int(ox - bloom_r * 3.0))
-                x_max = min(W, int(ox + bloom_r * 3.0))
-                y_min = max(0, int(oy - bloom_r * 3.0))
-                y_max = min(H, int(oy + bloom_r * 3.0))
-
-                if x_max > x_min and y_max > y_min:
-                    yg, xg = np.mgrid[y_min:y_max, x_min:x_max]
-                    d_sq = (xg - ox) ** 2 + (yg - oy) ** 2
-                    bloom = np.exp(-d_sq / (2.0 * bloom_r**2)) * bloom_alpha
-                    bloom_rgb = np.array([245, 90, 255], dtype=np.float32)
-
-                    sub_a = self._acc_a[y_min:y_max, x_min:x_max]
-                    self._acc_a[y_min:y_max, x_min:x_max] = sub_a + bloom - (sub_a * bloom)
-                    for c in range(3):
-                        self._acc_pre[y_min:y_max, x_min:x_max, c] += bloom * bloom_rgb[c]
-
-            # Phase B & C: Traveling Wavefront (prog: 0.15 -> 0.85)
-            if prog >= 0.15:
-                p_w = (prog - 0.15) / 0.70
-                max_r = math.sqrt(W**2 + H**2) * 0.80
-                wave_r = 20.0 + (max_r - 20.0) * p_w
-                wave_sig = 35.0
-                wave_int = (1.0 - p_w**1.3) * 0.90
-
-                if wave_int > 0.05:
-                    x_min = max(0, int(ox - wave_r - wave_sig * 2.5))
-                    x_max = min(W, int(ox + wave_r + wave_sig * 2.5))
-                    y_min = max(0, int(oy - wave_r - wave_sig * 2.5))
-                    y_max = min(H, int(oy + wave_r + wave_sig * 2.5))
-
-                    if x_max > x_min and y_max > y_min:
-                        yg, xg = np.mgrid[y_min:y_max, x_min:x_max]
-                        d = np.sqrt((xg - ox) ** 2 + (yg - oy) ** 2)
-                        wave = np.exp(-((d - wave_r) ** 2) / (2.0 * wave_sig**2)) * wave_int
-                        wave_rgb = np.array([90, 210, 255], dtype=np.float32)
-
-                        sub_a = self._acc_a[y_min:y_max, x_min:x_max]
-                        self._acc_a[y_min:y_max, x_min:x_max] = sub_a + wave - (sub_a * wave)
-                        for c in range(3):
-                            self._acc_pre[y_min:y_max, x_min:x_max, c] += wave * wave_rgb[c]
+            # Phase B & C: Traveling Wavefront (prog: 0.20 -> 0.85)
+            elif prog >= 0.20:
+                p_w = (prog - 0.20) / 0.70
+                max_r = math.sqrt(W**2 + H**2) * 0.75
+                wave_r = 18.0 + (max_r - 18.0) * p_w
+                d = np.sqrt((self._x_grid - ox) ** 2 + (self._y_grid - oy) ** 2)
+                sig_w = 26.0
+                wave = np.exp(-((d - wave_r) ** 2) / (2.0 * sig_w**2)) * (1.0 - p_w**1.2) * 0.85
+                wave_col = np.array([70, 215, 255], dtype=np.float32)
+                self._acc_a = self._acc_a + wave - (self._acc_a * wave)
+                for c in range(3):
+                    self._acc_pre[..., c] += wave * wave_col[c]
 
         # Clamp pre-multiplied RGB and Alpha in-place into BGRA DIB memory
         np.clip(self._acc_pre, 0.0, 255.0, out=self._acc_pre)
         self._small_arr[..., 0] = self._acc_pre[..., 2].astype(np.uint8)  # B
         self._small_arr[..., 1] = self._acc_pre[..., 1].astype(np.uint8)  # G
         self._small_arr[..., 2] = self._acc_pre[..., 0].astype(np.uint8)  # R
-        self._small_arr[..., 3] = (np.clip(self._acc_a, 0.0, 1.0) * 245.0).astype(np.uint8)  # A
+        self._small_arr[..., 3] = (np.clip(self._acc_a, 0.0, 1.0) * 230.0).astype(np.uint8)  # A
 
     @staticmethod
     def _get_emitter_coords(s: float, w: int, h: int) -> tuple[float, float, str]:

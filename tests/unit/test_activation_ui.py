@@ -248,30 +248,27 @@ class TestAmbientActivationOverlayHeadless:
 
         overlay.stop()
 
-    def test_emitter_coords_calculation(self) -> None:
-        """Verify coordinate conversion around screen perimeter."""
-        W, H = 500, 300
-        # Top edge
-        x, y, edge = AmbientActivationOverlay._get_emitter_coords(100.0, W, H)
-        assert edge == "top"
-        assert x == 100.0
-        assert y == -8.0
+    def test_track_geometry_calculation(self) -> None:
+        """Verify smooth rounded perimeter track geometry and tangent coordinates."""
+        overlay = AmbientActivationOverlay(config=OverlayConfig(headless=True))
+        overlay._calc_w = 512
+        overlay._calc_h = 288
+        overlay._init_track_geometry()
 
-        # Right edge
-        x, y, edge = AmbientActivationOverlay._get_emitter_coords(W + 50.0, W, H)
-        assert edge == "right"
-        assert x == W + 8.0
-        assert y == 50.0
+        assert overlay._total_track > 0
+        assert overlay._len_top > 0
+        assert overlay._len_right > 0
 
-        # Bottom edge
-        x, y, edge = AmbientActivationOverlay._get_emitter_coords(W + H + 100.0, W, H)
-        assert edge == "bottom"
-        assert y == H + 8.0
+        # Point on top straight
+        x, y, tx, ty = overlay._get_track_point_and_tangent(10.0)
+        assert y == overlay._d_inward
+        assert tx == 1.0 and ty == 0.0
 
-        # Left edge
-        x, y, edge = AmbientActivationOverlay._get_emitter_coords(2 * W + H + 50.0, W, H)
-        assert edge == "left"
-        assert x == -8.0
+        # Point on right straight
+        s_right = overlay._len_top + overlay._len_corner + 10.0
+        x_r, y_r, tx_r, ty_r = overlay._get_track_point_and_tangent(s_right)
+        assert x_r == overlay._calc_w - overlay._d_inward
+        assert tx_r == 0.0 and ty_r == 1.0
 
 
 class TestActivationUIControllerExtended:

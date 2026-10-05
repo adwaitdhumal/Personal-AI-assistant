@@ -37,3 +37,7 @@ htmlcov/
 # Logs
 *.log
 logs/
+
+# Scratch & previews
+scratch/
+

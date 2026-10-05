@@ -79,12 +79,13 @@ def print_banner() -> None:
 async def run_ui_visual_test() -> None:
     """Standalone visual demonstration of Siri-Style Ambient Activation UI."""
     print("\n[UI TEST] Launching Siri-Style Ambient Activation Overlay...")
-    print("  Testing organic, multi-field diffused ambient light on Windows desktop:")
+    print("  Testing organic, 2D floating light clouds on Windows desktop:")
     print("  1. ACTIVATING   - Button bloom at origin -> traveling light wave -> perimeter ignition")
-    print("  2. LISTENING    - Soft, organic traveling light fields drifting along perimeter")
+    print("  2. LISTENING    - Soft, organic traveling light clouds drifting along rounded track")
     print("  3. PROCESSING   - Energized shimmering aurora fields")
-    print("  4. SPEAKING     - Rhythmic natural speech cadence pulse")
-    print("  5. DEACTIVATING - Smooth radial contraction and exponential fade-out to transparent")
+    print("  4. SPEAKING     - Asynchronous speech cadence pulses per cloud")
+    print("  5. ERROR        - Multi-hued warm crimson/amber warning clouds with dark gaps")
+    print("  6. DEACTIVATING - Smooth radial contraction and exponential fade-out to transparent")
     print("\n  INTERACTIVITY VERIFICATION:")
     print("  - Center is 100% transparent and click-through.")
     print("  - Try clicking any background window (e.g. Brave browser, code editor, terminal).")
@@ -102,21 +103,26 @@ async def run_ui_visual_test() -> None:
         await asyncio.sleep(3.0)
 
         # 2. LISTENING
-        print("  --> State: LISTENING [Organic traveling light fields, soft breathing] [4.0s]")
+        print("  --> State: LISTENING [Organic floating light clouds, soft breathing] [4.0s]")
         overlay.set_state(OverlayVisualState.LISTENING)
         await asyncio.sleep(4.0)
 
         # 3. PROCESSING
-        print("  --> State: PROCESSING [Energized multi-field shimmer] [3.5s]")
+        print("  --> State: PROCESSING [Energized multi-cloud shimmer] [3.5s]")
         overlay.set_state(OverlayVisualState.PROCESSING)
         await asyncio.sleep(3.5)
 
         # 4. SPEAKING
-        print("  --> State: SPEAKING [Simulated speech cadence pulse] [3.5s]")
+        print("  --> State: SPEAKING [Asynchronous speech cadence pulses] [3.5s]")
         overlay.set_state(OverlayVisualState.SPEAKING)
         await asyncio.sleep(3.5)
 
-        # 5. DEACTIVATING
+        # 5. ERROR
+        print("  --> State: ERROR [Crimson/amber alert clouds with dark gaps] [2.5s]")
+        overlay.set_state(OverlayVisualState.ERROR)
+        await asyncio.sleep(2.5)
+
+        # 6. DEACTIVATING
         print("  --> State: DEACTIVATING [Smooth contraction & fade-out] [1.5s]")
         overlay.deactivate()
         await asyncio.sleep(1.5)
@@ -127,7 +133,6 @@ async def run_ui_visual_test() -> None:
     finally:
         overlay.stop()
         print("\n[+] Siri-Style UI Visual Test completed successfully.")
-
 
 
 async def run_simulated_hands_free_test(enable_ui: bool = True) -> None:
