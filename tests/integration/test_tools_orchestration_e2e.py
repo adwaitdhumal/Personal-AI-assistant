@@ -415,3 +415,95 @@ class TestToolsOrchestrationEndToEnd:
         reply = await orchestrator.handle_message("What window is active?")
         assert "visual studio code" in reply.lower()
 
+    async def test_web_search_registry_registration(self) -> None:
+        """Verify web_search tool is registered in default registry."""
+        registry = create_default_windows_registry()
+        assert registry.has_tool("web_search")
+        tool = registry.get_tool("web_search")
+        assert tool is not None
+        assert tool.name == "web_search"
+        assert tool.permission_tier == "safe"
+
+    async def test_web_search_orchestration_flow(self) -> None:
+        """Verify full agent flow: query -> LLM tool call -> web_search -> grounded synthesis."""
+        from src.search.interfaces.models import SearchResultItem
+        from src.search.providers.mock_provider import MockWebSearchProvider
+
+        mock_search = MockWebSearchProvider(
+            canned_results=[
+                SearchResultItem(
+                    title="Python 3.13 Released",
+                    url="https://python.org/news/313",
+                    snippet="Python 3.13 was officially released featuring an experimental free-threaded build.",
+                    source="python.org",
+                )
+            ]
+        )
+        registry = create_default_windows_registry(search_provider=mock_search)
+        executor = ToolExecutor(registry)
+
+        scripted_responses = [
+            # Turn 1: LLM decides to search the web
+            LLMResponse(
+                content="",
+                model="mock",
+                tool_calls=[
+                    ToolCall(
+                        id="call_web_1",
+                        tool_name="web_search",
+                        arguments={"query": "latest Python release", "max_results": 1},
+                    )
+                ],
+            ),
+            # Turn 2: LLM receives search results and answers with source grounding
+            LLMResponse(
+                content="According to python.org, Python 3.13 was officially released with an experimental free-threaded build.",
+                model="mock",
+            ),
+        ]
+
+        provider = MultiTurnScriptedLLMProvider(scripted_responses)
+        orchestrator = AgentOrchestrator(provider=provider, tool_executor=executor)
+
+        reply = await orchestrator.handle_message("What is the latest Python release?")
+        assert "python 3.13" in reply.lower()
+        assert "python.org" in reply.lower()
+        assert len(mock_search.recorded_requests) == 1
+        assert mock_search.recorded_requests[0].query == "latest Python release"
+
+    async def test_web_search_failure_propagation(self) -> None:
+        """Verify graceful error reporting when search provider fails."""
+        from src.search.interfaces.exceptions import WebSearchTimeoutError
+        from src.search.providers.mock_provider import MockWebSearchProvider
+
+        mock_search = MockWebSearchProvider(
+            simulate_error=WebSearchTimeoutError("Search service timed out", provider="mock")
+        )
+        registry = create_default_windows_registry(search_provider=mock_search)
+        executor = ToolExecutor(registry)
+
+        scripted_responses = [
+            LLMResponse(
+                content="",
+                model="mock",
+                tool_calls=[
+                    ToolCall(
+                        id="call_web_err",
+                        tool_name="web_search",
+                        arguments={"query": "quantum computing news"},
+                    )
+                ],
+            ),
+            LLMResponse(
+                content="I attempted to search the web, but the search request timed out. Please try again shortly.",
+                model="mock",
+            ),
+        ]
+
+        provider = MultiTurnScriptedLLMProvider(scripted_responses)
+        orchestrator = AgentOrchestrator(provider=provider, tool_executor=executor)
+
+        reply = await orchestrator.handle_message("Search for quantum computing news.")
+        assert "timed out" in reply.lower()
+
+

@@ -15,14 +15,15 @@ The assistant architecture is governed by four primary design pillars:
 
 ---
 
-## Current Architecture (M0–M4)
+## Current Architecture (M0–M5)
 
-The architecture spans four foundational layers:
+The architecture spans five foundational layers:
 
 ```text
 +-------------------------------------------------------------+
 |                     src/config/settings.py                  |
-|  - AppSettings, LoggingSettings, LLMSettings, AudioSettings |
+|  - AppSettings, LoggingSettings, LLMSettings, AudioSettings,|
+|    WebSearchSettings (SEARCH_PROVIDER, SEARCH_API_KEY)      |
 |  - Layered resolution: Env Vars -> .env file -> Defaults    |
 |  - Frozen (immutable) Pydantic models with lru_cache        |
 +-------------------------------------------------------------+
@@ -44,12 +45,21 @@ The architecture spans four foundational layers:
                               |
                               v
 +-------------------------------------------------------------+
+|               src/search/ (Web Intelligence)                |
+|  - WebSearchProvider protocol (typing.Protocol)             |
+|  - Concrete Providers: DuckDuckGo, Tavily, Mock             |
+|  - Typed Models: SearchRequest, SearchResultItem, Response  |
+|  - Provider Factory: create_web_search_provider()           |
++-------------------------------------------------------------+
+                              |
+                              v
++-------------------------------------------------------------+
 |                     src/tools/                              |
 |  - Tool Protocol & BaseTool                                 |
 |  - ToolRegistry (Registration, Discovery, Schema export)    |
 |  - PermissionManager & PermissionPolicy (SAFE/CONFIRM/BLOCK)|
 |  - ToolExecutor (Schema validation, Permission check, Timing|
-|  - Windows Tools (M3 & M4):                                 |
+|  - Tools (M3–M5):                                           |
 |    * System Info (`get_system_info`)                        |
 |    * App Launcher (`open_application`)                      |
 |    * App Status (`get_application_status`)                  |
@@ -58,6 +68,7 @@ The architecture spans four foundational layers:
 |    * Controlled Actions: `open_url`, `open_folder`,         |
 |      `control_media`, `manage_volume`, `capture_screenshot`,|
 |      `get_active_window`                                    |
+|    * Web Intelligence: `web_search`                         |
 +-------------------------------------------------------------+
 ```
 
@@ -104,7 +115,7 @@ The tool architecture implements a strict defense-in-depth model guaranteeing th
 
 | Tier | Policy | Handled Tools |
 | :--- | :--- | :--- |
-| **SAFE** | Auto-execute without user interruption | System metrics (`get_system_info`), Whitelisted app launch (`open_application`), Process status (`get_application_status`), Bounded file search (`search_files`), File metadata (`get_file_metadata`), Read-only text viewer (`read_file_text`), Safe URL navigation (`open_url`), Approved folder viewer (`open_folder`), Media playback (`control_media`), Audio volume inspect/mute (`manage_volume` action `get`/`mute`/`unmute`), In-memory screenshot (`capture_screenshot`), Foreground active window (`get_active_window`). |
+| **SAFE** | Auto-execute without user interruption | System metrics (`get_system_info`), Whitelisted app launch (`open_application`), Process status (`get_application_status`), Bounded file search (`search_files`), File metadata (`get_file_metadata`), Read-only text viewer (`read_file_text`), Safe URL navigation (`open_url`), Approved folder viewer (`open_folder`), Media playback (`control_media`), Audio volume inspect/mute (`manage_volume` action `get`/`mute`/`unmute`), In-memory screenshot (`capture_screenshot`), Foreground active window (`get_active_window`), Web search (`web_search`). |
 | **CONFIRMATION_REQUIRED** | Requires explicit user consent before execution | Setting audio volume level (`manage_volume` action `set`), potentially modifying or high-impact operations. |
 | **BLOCKED** | Unconditionally prohibited by policy | Arbitrary shell execution (`cmd.exe`, `powershell`), shell injection characters (`;`, `|`, `&&`, `$()`), path traversal (`..`), system hive access (`Windows\System32\config`), unapproved executables, dangerous URI protocols (`file://`, `javascript:`, `cmd:`). |
 
@@ -145,6 +156,17 @@ The tool architecture implements a strict defense-in-depth model guaranteeing th
                 │                                         │
         WindowsSapiTTSProvider                     OpenAITTSProvider
        (Native offline Windows SAPI)             (Cloud high-fidelity TTS)
+
+
+                              <<Protocol>>
+                           WebSearchProvider
+                       + search(request) -> WebSearchResponse
+                                     ▲
+                                     │
+        +----------------------------+----------------------------+
+        │                            │                            │
+DuckDuckGoSearchProvider    TavilySearchProvider        MockWebSearchProvider
+(Public zero-key endpoint)  (Agentic API key search)    (Deterministic tests)
 ```
 
 ---
@@ -155,6 +177,7 @@ The tool architecture implements a strict defense-in-depth model guaranteeing th
 - **Configuration & Validation**: `pydantic` (v2.5+), `pydantic-settings` (v2.1+)
 - **Environment Management**: `python-dotenv` (v1.0+)
 - **Structured Logging**: `structlog` (v24.1+)
+- **HTTP Client**: `httpx` (v0.27+)
 - **Audio Capture & Synthesis**: `sounddevice` (v0.5+), `numpy` (v1.26+), Windows SAPI
 - **OS & System Metrics**: `psutil` (v5.9+), `ctypes` (Win32 user32 APIs)
 - **Windows Core Audio**: `pycaw` (COM API volume management)

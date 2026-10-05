@@ -69,21 +69,29 @@ class PermissionPolicy:
 
         return self.default_tier
 
-    def check_arguments_safety(self, arguments: dict[str, Any]) -> tuple[bool, str]:
+    def check_arguments_safety(
+        self,
+        arguments: dict[str, Any],
+        tool_name: str | None = None,
+    ) -> tuple[bool, str]:
         """Check all argument values for prohibited injection or unsafe traversal.
 
         Returns:
             (is_safe, failure_reason)
         """
+        # Web search queries are pure text queries for search engines, not shell commands.
+        skip_shell_patterns = tool_name in ("web_search",)
+
         for key, val in arguments.items():
             if isinstance(val, str):
-                # Check for prohibited shell injection patterns
-                for pattern in self.SHELL_INJECTION_PATTERNS:
-                    if pattern.search(val):
-                        return (
-                            False,
-                            f"Argument '{key}' contains prohibited pattern: {pattern.pattern}",
-                        )
+                # Check for prohibited shell injection patterns unless exempted
+                if not skip_shell_patterns:
+                    for pattern in self.SHELL_INJECTION_PATTERNS:
+                        if pattern.search(val):
+                            return (
+                                False,
+                                f"Argument '{key}' contains prohibited pattern: {pattern.pattern}",
+                            )
 
                 # Check for blocked paths or traversal
                 for pattern in self.BLOCKED_PATH_PATTERNS:

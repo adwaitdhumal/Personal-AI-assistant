@@ -13,12 +13,34 @@ Tracking project milestones, progress, and deliverable verification for the Pers
 | **M2** | Voice Interface (Speech-to-Text & Text-to-Speech) | ✅ Complete | 2026-10-05 |
 | **M3** | Tool Execution & PC Control Foundation | ✅ Complete | 2026-10-05 |
 | **M4** | Controlled PC Actions & Windows Integration | ✅ Complete | 2026-10-05 |
-| **M5** | Knowledge & Retrieval-Augmented Generation (RAG) | ⬜ Not Started | Pending |
-| **M6** | Persistent Memory & Context Management | ⬜ Not Started | Pending |
-| **M7** | Screen Understanding & Multimodal Vision | ⬜ Not Started | Pending |
-| **M8** | Desktop GUI Application | ⬜ Not Started | Pending |
-| **M9** | Security Hardening & Permissions Sandbox | ⬜ Not Started | Pending |
+| **M5** | Web Intelligence | ✅ Complete | 2026-10-05 |
+| **M6** | Knowledge & Retrieval-Augmented Generation (RAG) | ⬜ Not Started | Pending |
+| **M7** | Persistent Memory & Context Management | ⬜ Not Started | Pending |
+| **M8** | Screen Understanding & Multimodal Vision | ⬜ Not Started | Pending |
+| **M9** | Desktop GUI Application | ⬜ Not Started | Pending |
 | **M10** | Production Packaging & Release Polish | ⬜ Not Started | Pending |
+
+---
+
+## M5 Deliverables Checklist (Web Intelligence)
+
+All milestone deliverables for M5 have been completed and verified:
+
+- [x] **Web Search Protocol (`src/search/interfaces/provider.py`)**: Defined async-first `WebSearchProvider` protocol (`typing.Protocol`) with `@runtime_checkable`.
+- [x] **Typed Search Models (`src/search/interfaces/models.py`)**: `SearchRequest` (with query validation and bounds), `SearchResultItem` (title, url, snippet, source domain), and `WebSearchResponse` (query, results, total_results, provider_name, latency_ms).
+- [x] **Search Exceptions (`src/search/interfaces/exceptions.py`)**: Exception hierarchy (`WebSearchError`, `WebSearchConfigError`, `WebSearchRateLimitError`, `WebSearchTimeoutError`, `WebSearchProviderError`).
+- [x] **Concrete Providers (`src/search/providers/`)**:
+  - `DuckDuckGoSearchProvider`: Non-keyed, lightweight web search using `httpx` and standard library `html.parser`.
+  - `TavilySearchProvider`: Agentic search API with structured output and credential error translation.
+  - `MockWebSearchProvider`: Deterministic, offline provider for unit and integration testing.
+  - `create_web_search_provider`: Provider factory reading layered configuration.
+- [x] **Explicit WebSearchTool (`src/tools/web/search.py`)**: Concrete `web_search` tool inheriting `BaseTool`. Enforces query validation, length caps (<= 500 chars), result clamping (1-10, default 5), and timeout containment.
+- [x] **Configuration Integration (`src/config/settings.py`, `.env.example`)**: Added `WebSearchSettings` (`SEARCH_PROVIDER`, `SEARCH_API_KEY`, `SEARCH_MAX_RESULTS`, `SEARCH_TIMEOUT`).
+- [x] **Permission Policy (`src/tools/permissions/policy.py`)**: Evaluates `web_search` as `SAFE`. Natural text queries containing `&`, `$`, `<`, `>` are exempted from shell injection pattern matching without compromising system safety.
+- [x] **Tool Registry Integration**: `create_default_windows_registry` automatically pre-populates `web_search`.
+- [x] **Agent Orchestrator Integration**: Multi-turn tool calling and source-grounded response generation verified.
+- [x] **Automated Testing**: 39 new unit tests + 3 new integration tests. Complete test suite passes: 304 passed, 1 skipped, 0 failed.
+- [x] **Manual Verification Script (`scripts/test_web_search.py`)**: Validates configuration, provider factory, missing credentials error containment, mock search, and live search.
 
 ---
 

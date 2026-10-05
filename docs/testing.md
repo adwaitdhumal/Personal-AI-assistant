@@ -54,11 +54,14 @@ tests/
 │   ├── test_media_control_tool.py   # MediaControlTool virtual keys & actions tests (M4)
 │   ├── test_volume_control_tool.py  # VolumeControlTool Core Audio COM API tests (M4)
 │   ├── test_screenshot_tool.py      # ScreenshotTool in-memory capture & metadata tests (M4)
-│   └── test_active_window_tool.py   # ActiveWindowTool foreground window inspection tests (M4)
+│   ├── test_active_window_tool.py   # ActiveWindowTool foreground window inspection tests (M4)
+│   ├── test_search_models_and_exceptions.py # SearchRequest, models & error hierarchy tests (M5)
+│   ├── test_search_providers.py     # DuckDuckGo, Tavily, Mock, and factory tests (M5)
+│   └── test_web_search_tool.py      # WebSearchTool execution, validation & permission tests (M5)
 └── integration/                     # End-to-end integration tests
     ├── test_assistant_e2e.py        # Multi-turn text conversation e2e tests
     ├── test_voice_e2e.py            # STT -> Orchestrator -> TTS e2e tests
-    └── test_tools_orchestration_e2e.py # Native & JSON tool execution and voice e2e (M3 & M4)
+    └── test_tools_orchestration_e2e.py # Tool execution, voice, and web search e2e (M3–M5)
 ```
 
 ---
@@ -72,6 +75,7 @@ tests/
 | **M2** (Voice Interface) | 148 | 1 | ✅ 148 passed, 1 skipped, 0 failed |
 | **M3** (Tool Execution & PC Control) | 215 | 1 | ✅ 215 passed, 1 skipped, 0 failed |
 | **M4** (Controlled Actions & Windows) | 262 | 1 | ✅ 262 passed, 1 skipped, 0 failed |
+| **M5** (Web Intelligence) | 304 | 1 | ✅ 304 passed, 1 skipped, 0 failed |
 
 *(Note: The 1 skipped test is `tests/integration/test_assistant_e2e.py::test_live_openai_provider`, which conditionally executes only when a live `LLM_API_KEY` is present in the environment)*
 
@@ -84,9 +88,9 @@ Execute the full test suite from the repository root:
 pytest
 ```
 
-Run only M3 tool-related tests:
+Run only M5 web search tests:
 ```powershell
-pytest tests/unit/test_tool* tests/unit/test_permission* tests/unit/test_system* tests/unit/test_app* tests/unit/test_file*
+pytest tests/unit/test_search* tests/unit/test_web_search*
 ```
 
 Run integration tests:
@@ -94,7 +98,8 @@ Run integration tests:
 pytest tests/integration/
 ```
 
-Run manual verification script:
+Run manual verification scripts:
 ```powershell
 python scripts/test_tools.py
+python scripts/test_web_search.py
 ```

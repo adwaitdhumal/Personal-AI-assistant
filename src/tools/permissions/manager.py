@@ -37,7 +37,7 @@ class PermissionManager:
             PermissionDecision specifying whether execution is allowed.
         """
         # Step 1: Check arguments for prohibited patterns (injection, traversal)
-        is_safe, failure_reason = self.policy.check_arguments_safety(arguments)
+        is_safe, failure_reason = self.policy.check_arguments_safety(arguments, tool_name=tool.name)
         if not is_safe:
             self._logger.warn(
                 "permission_denied_argument_violation",

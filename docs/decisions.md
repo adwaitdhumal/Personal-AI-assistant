@@ -431,6 +431,41 @@ We implement `ScreenshotTool` with the following constraints:
 - **Positive**: Lightweight, bounded resource consumption with no unprompted disk writes; maintains clear architectural boundaries between M4 (capture) and M7 (understanding).
 - **Negative**: The agent cannot "see" or describe the screenshot content until M7.
 
+---
+
+## ADR-023: Controlled Web Intelligence via Pluggable `WebSearchProvider` and Explicit `WebSearchTool`
+
+### Status
+Accepted
+
+### Context
+To answer factual questions, retrieve current software release information, and research topics beyond model training cutoffs, the assistant requires web search capabilities. However, providing web access to an AI agent introduces significant security risks:
+1. Direct arbitrary network access (e.g. allowing the LLM to emit raw HTTP requests or fetch arbitrary URLs) exposes the user's local network, enables SSRF (Server-Side Request Forgery), and can leak private data.
+2. Full browser automation (e.g. Selenium, Playwright) is heavyweight, brittle, and introduces extensive attack surfaces (executing arbitrary clientside scripts, clicking unapproved elements, downloading unverified files).
+3. Vendor lock-in: Hardcoding a single commercial search API (such as Google or Bing) complicates local development, testing, and future provider transitions.
+
+### Decision
+We introduce a structured web intelligence subsystem with strict boundaries:
+1. **Provider Abstraction Protocol (`WebSearchProvider`)**:
+   - Defined via `typing.Protocol` with `@runtime_checkable`.
+   - Async-first method: `search(request: SearchRequest) -> WebSearchResponse`.
+   - Decoupled from concrete search engines via factory (`create_web_search_provider`).
+   - Supports zero-credential public search (`DuckDuckGoSearchProvider`), API-keyed search (`TavilySearchProvider`), and offline testing (`MockWebSearchProvider`).
+2. **Explicit, Typed Tool Boundary (`WebSearchTool`)**:
+   - The LLM interacts with the web solely through the explicit `web_search` tool registered in `ToolRegistry`.
+   - The tool strictly validates the query (non-empty, capped at 500 characters) and bounds the result limit (1 to 10 results, default 5).
+   - Returns structured metadata: title, canonical URL, snippet, and source domain.
+3. **Security Boundary Enforcement**:
+   - Zero arbitrary HTTP request capabilities are granted to the model.
+   - Zero shell commands, subprocess networking, or curl/PowerShell invocations are permitted.
+   - Browser automation and unrestricted web crawling are explicitly deferred to future milestones when proper sandboxing and user consent models are in place.
+   - Permission tier is classified as `SAFE` (read-only, non-destructive), while exempting natural search query punctuation from command injection false positives.
+
+### Consequences
+- **Positive**: Provides safe, structured, source-grounded search capabilities; zero risk of arbitrary network exploration or SSRF; fully testable offline; painless replacement of search backends.
+- **Negative**: The assistant cannot directly navigate interactive web apps, submit forms, or render complex JavaScript single-page applications.
+
+
 
 
 

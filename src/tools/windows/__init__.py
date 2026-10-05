@@ -1,6 +1,8 @@
 """Windows-specific safe tools."""
 
+from src.search.interfaces.provider import WebSearchProvider
 from src.tools.registry.registry import ToolRegistry
+from src.tools.web.search import WebSearchTool
 from src.tools.windows.active_window import ActiveWindowTool
 from src.tools.windows.app_launcher import AppLauncherTool
 from src.tools.windows.app_status import AppStatusTool
@@ -15,8 +17,10 @@ from src.tools.windows.system_info import SystemInfoTool
 from src.tools.windows.volume_control import VolumeControlTool
 
 
-def create_default_windows_registry() -> ToolRegistry:
-    """Create and return a ToolRegistry pre-populated with default safe Windows tools."""
+def create_default_windows_registry(
+    search_provider: WebSearchProvider | None = None,
+) -> ToolRegistry:
+    """Create and return a ToolRegistry pre-populated with default safe Windows tools and web search."""
     registry = ToolRegistry()
     # M3 Tools
     registry.register_tool(SystemInfoTool())
@@ -33,6 +37,9 @@ def create_default_windows_registry() -> ToolRegistry:
     registry.register_tool(VolumeControlTool())
     registry.register_tool(ScreenshotTool())
     registry.register_tool(ActiveWindowTool())
+
+    # M5 Tools
+    registry.register_tool(WebSearchTool(provider=search_provider))
     return registry
 
 
@@ -49,5 +56,7 @@ __all__ = [
     "ScreenshotTool",
     "SystemInfoTool",
     "VolumeControlTool",
+    "WebSearchTool",
     "create_default_windows_registry",
 ]
+

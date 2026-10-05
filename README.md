@@ -6,13 +6,14 @@ A production-quality, milestone-driven AI desktop assistant for Windows. Designe
 
 ## Current Status
 
-**M4 — Controlled PC Actions & Windows Integration: Complete (✅)**
+**M5 — Web Intelligence: Complete (✅)**
 
 The core project supports:
 - **Conversation & Orchestration (M1)**: Multi-turn dialogue, context sliding-window pruning, and OpenAI provider integration.
 - **Voice Interface (M2)**: In-memory `AudioData` processing, STT (`OpenAIWhisperSTTProvider`), TTS (`WindowsSapiTTSProvider` offline, `OpenAITTSProvider` cloud), and hardware device management (`sounddevice`).
 - **Tool Execution & Security Foundation (M3)**: Declarative `Tool` protocol, `ToolRegistry`, typed `ToolResult`, independent `PermissionManager` (Safe, Confirmation Required, Blocked), and safe Windows PC tools (CPU/RAM metrics, whitelisted app launcher, process status, bounded file search, file metadata, safe text reader).
 - **Controlled PC Actions & Windows Integration (M4)**: Safe URL navigation (`open_url`), approved folder opening (`open_folder`), system media playback control (`control_media`), audio volume query and confirmation-gated adjustment (`manage_volume`), bounded in-memory screenshot capture (`capture_screenshot`), and active window inspection (`get_active_window`).
+- **Web Intelligence (M5)**: Pluggable, async-first web search abstraction (`WebSearchProvider`), zero-credential public search (`DuckDuckGoSearchProvider`), API-keyed search (`TavilySearchProvider`), deterministic test provider (`MockWebSearchProvider`), and explicit typed tool (`WebSearchTool`).
 
 ---
 
@@ -33,7 +34,8 @@ The core project supports:
   - `manage_volume`: Audio level inspection (`safe`) and confirmation-required level setting (`manage_volume:set`) via Windows Core Audio COM API.
   - `capture_screenshot`: In-memory screen capture with structured dimensions and byte metadata, avoiding unprompted disk writes or premature vision model invocation.
   - `get_active_window`: Real-time foreground active window title and process identification via Windows API.
-- **Security & Permissions**: Application-enforced security boundaries completely independent of LLM directives. Zero arbitrary shell or script execution (`shell=False`, no `os.system()`).
+  - `web_search`: Safe, structured web search returning titles, canonical URLs, snippets, and source domains.
+- **Security & Permissions**: Application-enforced security boundaries completely independent of LLM directives. Zero arbitrary shell execution, zero arbitrary HTTP requests, zero arbitrary URL fetching, zero browser automation.
 
 ---
 
@@ -83,6 +85,11 @@ The core project supports:
    python scripts/test_tools.py
    ```
 
+8. **Verify web search manually**:
+   ```powershell
+   python scripts/test_web_search.py
+   ```
+
 ---
 
 ## Project Structure
@@ -101,21 +108,26 @@ Personal AI assistant/
 ├── scripts/                # Manual verification utilities
 │   ├── run_assistant.py    # Interactive text assistant CLI (M1)
 │   ├── test_voice_assistant.py # Microphone & speaker verification (M2)
-│   └── test_tools.py       # Safe PC tools verification (M3 & M4)
+│   ├── test_tools.py       # Safe PC tools verification (M3 & M4)
+│   └── test_web_search.py  # Web intelligence verification (M5)
 ├── src/                    # Application source code (src/ layout)
 │   ├── agent/              # Orchestrator and conversation context
 │   │   ├── context/        # ConversationContext with sliding window & tool history
 │   │   └── orchestrator/   # AgentOrchestrator coordinating LLM & Tool execution
 │   ├── config/             # Pydantic-settings & structlog logging
 │   ├── llm/                # LLMProvider protocol, OpenAI implementation & factory
-│   ├── tools/              # Tool execution, permissions, registry & Windows tools (M3 & M4)
+│   ├── search/             # Web search abstraction & providers (M5)
+│   │   ├── interfaces/     # WebSearchProvider protocol, SearchRequest, SearchResultItem
+│   │   └── providers/      # DuckDuckGo, Tavily, Mock, and provider factory
+│   ├── tools/              # Tool execution, permissions, registry & tools (M3–M5)
 │   │   ├── interfaces/     # Tool protocol, BaseTool, ToolResult, ToolDefinition
 │   │   ├── permissions/    # PermissionManager, PermissionPolicy, PermissionTier
 │   │   ├── registry/       # ToolRegistry for discovery and schema export
 │   │   ├── executor/       # ToolExecutor with argument validation & timing
+│   │   ├── web/            # Web tools (WebSearchTool)
 │   │   └── windows/        # Safe Windows tools (system info, app launcher, files, URL, folder, media, volume, screenshot, active window)
 │   └── voice/              # Audio capture, STT, TTS, and VoiceAssistant adapter (M2)
-└── tests/                  # Test suite (262 passed, 1 skipped, 0 failed)
+└── tests/                  # Test suite (304 passed, 1 skipped, 0 failed)
 ```
 
 ---

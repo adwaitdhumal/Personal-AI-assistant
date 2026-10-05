@@ -114,6 +114,21 @@ class AudioSettings(BaseSettings):
     record_timeout: float = Field(default=10.0, ge=1.0, le=60.0)
 
 
+class WebSearchSettings(BaseSettings):
+    """Web search provider configuration."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="SEARCH_",
+        frozen=True,
+    )
+
+    provider: str = "duckduckgo"
+    api_key: str = ""
+    max_results: int = Field(default=5, ge=1, le=20)
+    timeout: float = Field(default=10.0, ge=1.0, le=60.0)
+    base_url: str | None = None
+
+
 class AppSettings(BaseSettings):
     """Root application settings.
 
@@ -139,6 +154,7 @@ class AppSettings(BaseSettings):
     stt: STTSettings = Field(default_factory=STTSettings)
     tts: TTSSettings = Field(default_factory=TTSSettings)
     audio: AudioSettings = Field(default_factory=AudioSettings)
+    search: WebSearchSettings = Field(default_factory=WebSearchSettings)
 
     @field_validator("app_env", mode="before")
     @classmethod

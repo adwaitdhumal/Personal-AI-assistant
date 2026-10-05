@@ -15,6 +15,7 @@ from src.tools.permissions.manager import PermissionManager
 from src.tools.permissions.models import PermissionDecision, PermissionTier
 from src.tools.permissions.policy import PermissionPolicy
 from src.tools.registry.registry import ToolRegistry
+from src.tools.web.search import WebSearchTool
 from src.tools.windows import create_default_windows_registry
 
 __all__ = [
@@ -35,5 +36,6 @@ __all__ = [
     "ToolRegistry",
     "ToolResult",
     "ToolValidationError",
+    "WebSearchTool",
     "create_default_windows_registry",
 ]
