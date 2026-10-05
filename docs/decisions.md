@@ -185,3 +185,80 @@ We implement `AgentOrchestrator` in `src/agent/orchestrator/orchestrator.py`. It
 - **Positive**: Clean separation between input/UI layers and model execution. Simplifies adding CLI, GUI, or voice interfaces later without rewriting orchestrator logic.
 - **Negative**: All conversations route through the orchestrator's event methods.
 
+---
+
+## ADR-011: In-Memory Audio Data Abstraction (`AudioData`)
+
+### Status
+Accepted
+
+### Context
+Voice interfaces require processing audio between the microphone, speech-to-text models, text-to-speech synthesizers, and speakers. Writing raw microphone recordings to temporary files on disk creates security and privacy vulnerabilities, risks orphaned files, and introduces disk I/O latency.
+
+### Decision
+We introduce `AudioData` in `src/voice/interfaces/models.py`. It holds audio content as in-memory bytes with format, sample rate, and channel metadata, plus PCM duration estimators. No raw recordings are permanently written to disk or logged to observability channels.
+
+### Consequences
+- **Positive**: High privacy and security posture; zero disk footprint; fast in-memory transfers across STT and TTS services.
+- **Negative**: Long recordings consume system RAM (mitigated by bounded recording durations).
+
+---
+
+## ADR-012: STT and TTS Provider Protocols (`STTProvider`, `TTSProvider`)
+
+### Status
+Accepted
+
+### Context
+Voice recognition and synthesis backends vary widely between cloud offerings (OpenAI, Google Cloud, Azure, ElevenLabs) and local offline engines (Whisper.cpp, Coqui, Faster-Whisper, Windows SAPI). Direct coupling to any single vendor's SDK would prevent swapping providers or running offline.
+
+### Decision
+We define `STTProvider` and `TTSProvider` via Python `typing.Protocol` with runtime checkability:
+- `STTProvider.transcribe(audio: AudioData, **kwargs) -> STTResponse`
+- `TTSProvider.synthesize(text: str, **kwargs) -> TTSResponse`
+Both protocols are async-first and map provider-specific errors into domain `STTError` and `TTSError` hierarchies.
+
+### Consequences
+- **Positive**: Complete provider abstraction. Application services interact only with domain audio models and protocols.
+- **Negative**: Each concrete provider must implement exception translation and parameter adaptation.
+
+---
+
+## ADR-013: Dual Cloud (OpenAI Whisper/TTS) and Offline Local (Windows SAPI) Provider Strategy
+
+### Status
+Accepted
+
+### Context
+Developers on Windows need to test voice synthesis locally without incurring API costs or requiring internet connectivity. In production, users desire high-quality neural voices.
+
+### Decision
+We implement:
+1. `OpenAIWhisperSTTProvider` and `OpenAITTSProvider` utilizing the existing `openai` client (compatible with OpenAI and local OpenAI-compatible endpoints via `base_url`).
+2. `WindowsSapiTTSProvider` leveraging Windows built-in `System.Speech.Synthesis.SpeechSynthesizer` via PowerShell for 100% offline, zero-dependency, local voice synthesis.
+3. Deterministic `MockSTTProvider` and `MockTTSProvider` for zero-network automated unit testing.
+
+### Consequences
+- **Positive**: Out-of-the-box offline TTS on any Windows laptop without extra API keys; full access to cloud neural models when configured.
+- **Negative**: Windows SAPI voice quality is robotic compared to modern neural TTS models.
+
+---
+
+## ADR-014: VoiceAssistant Adapter Pattern Around AgentOrchestrator
+
+### Status
+Accepted
+
+### Context
+The assistant was designed in M1 as a pure text-based reasoning agent. Introducing voice input and output could tempt developers to refactor `AgentOrchestrator` to accept audio streams directly, tightly coupling the core agent to audio hardware, sample rates, and device failures.
+
+### Decision
+We implement `VoiceAssistant` in `src/voice/service/voice_assistant.py` as an external adapter wrapping `AgentOrchestrator`:
+`Audio -> STTProvider -> AgentOrchestrator.handle_message() -> TTSProvider -> Audio`
+The `AgentOrchestrator` remains 100% audio-agnostic. If TTS fails, the adapter degrades gracefully by returning the text answer.
+
+### Consequences
+- **Positive**: Strict adherence to Clean Architecture. Text and voice interfaces share identical orchestration logic. Hardware or voice failures cannot corrupt conversation context.
+- **Negative**: Adds an extra delegation hop in the call stack.
+
+

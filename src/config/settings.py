@@ -67,6 +67,53 @@ class LLMSettings(BaseSettings):
     base_url: str | None = None
 
 
+class STTSettings(BaseSettings):
+    """Speech-to-Text configuration."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="STT_",
+        frozen=True,
+    )
+
+    provider: str = ""
+    model: str = "whisper-1"
+    api_key: str = ""
+    base_url: str | None = None
+    timeout: float = Field(default=30.0, ge=1.0, le=600.0)
+    language: str | None = None
+
+
+class TTSSettings(BaseSettings):
+    """Text-to-Speech configuration."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="TTS_",
+        frozen=True,
+    )
+
+    provider: str = ""
+    model: str = "tts-1"
+    voice: str = "alloy"
+    api_key: str = ""
+    base_url: str | None = None
+    timeout: float = Field(default=30.0, ge=1.0, le=600.0)
+
+
+class AudioSettings(BaseSettings):
+    """Audio hardware device and capture configuration."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="AUDIO_",
+        frozen=True,
+    )
+
+    sample_rate: int = Field(default=16000, ge=8000, le=96000)
+    channels: int = Field(default=1, ge=1, le=2)
+    input_device: int | None = None
+    output_device: int | None = None
+    record_timeout: float = Field(default=10.0, ge=1.0, le=60.0)
+
+
 class AppSettings(BaseSettings):
     """Root application settings.
 
@@ -89,6 +136,9 @@ class AppSettings(BaseSettings):
     # --- Sub-settings (constructed from their own env prefixes) ---
     logging: LoggingSettings = Field(default_factory=LoggingSettings)
     llm: LLMSettings = Field(default_factory=LLMSettings)
+    stt: STTSettings = Field(default_factory=STTSettings)
+    tts: TTSSettings = Field(default_factory=TTSSettings)
+    audio: AudioSettings = Field(default_factory=AudioSettings)
 
     @field_validator("app_env", mode="before")
     @classmethod

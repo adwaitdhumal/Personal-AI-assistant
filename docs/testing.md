@@ -37,19 +37,35 @@ tests/
 ├── unit/                           # Fast, isolated unit tests with zero external dependencies
 │   ├── test_config.py              # Settings loading, validation, and immutability tests
 │   ├── test_logging.py             # Structured logger configuration and handler tests
-│   ├── test_llm_interfaces.py      # Models, serialization, and LLMProvider Protocol tests
+│   ├── test_llm_interfaces.py      # LLM Models, serialization, and LLMProvider Protocol
 │   ├── test_llm_exceptions.py      # LLM domain exception hierarchy tests
 │   ├── test_conversation_context.py# Multi-turn history, pruning, and system prompts
 │   ├── test_openai_provider.py     # OpenAIProvider with mocked AsyncOpenAI client
 │   ├── test_provider_factory.py    # LLM provider factory tests
-│   └── test_orchestrator.py        # AgentOrchestrator conversation flow & streaming
+│   ├── test_orchestrator.py        # AgentOrchestrator conversation flow & streaming
+│   ├── test_voice_exceptions.py    # Voice domain exceptions (AudioError, STTError, TTSError)
+│   ├── test_audio_models.py        # AudioData, STTResponse, TTSResponse models
+│   ├── test_stt_interfaces.py      # STTProvider Protocol validation
+│   ├── test_tts_interfaces.py      # TTSProvider Protocol validation
+│   ├── test_whisper_provider.py    # OpenAIWhisperSTTProvider with mocked AsyncOpenAI
+│   ├── test_openai_tts_provider.py # OpenAITTSProvider with mocked AsyncOpenAI
+│   ├── test_sapi_tts_provider.py   # WindowsSapiTTSProvider (offline Windows SAPI)
+│   ├── test_stt_factory.py         # STT provider factory tests
+│   ├── test_tts_factory.py         # TTS provider factory tests
+│   ├── test_audio_device_manager.py# AudioDeviceManager device discovery tests
+│   ├── test_audio_recorder.py      # AudioRecorder in-memory recording tests
+│   ├── test_audio_player.py        # AudioPlayer playback tests
+│   └── test_voice_assistant.py     # VoiceAssistant adapter unit tests
 ├── integration/                    # Multi-component and pipeline integration tests
-│   └── test_assistant_e2e.py       # Full conversational pipeline integration test
+│   ├── test_assistant_e2e.py       # Full conversational pipeline integration test
+│   └── test_voice_e2e.py           # Full voice turn pipeline (Audio -> STT -> Orch -> TTS -> Audio)
 └── manual/                         # Documented manual test procedures and scripts
+    ├── run_assistant.py            # Manual interactive text REPL
+    └── test_voice_assistant.py     # Manual audio device and voice pipeline validation
 ```
 
 - **`tests/unit/`**: Verifies discrete functions, models, and classes in isolation. Unit tests must run in milliseconds and never execute live network requests or launch external processes.
-- **`tests/integration/`**: Verifies interactions between multiple subsystems (e.g., orchestrator with mocked LLM providers, tool registry resolution).
+- **`tests/integration/`**: Verifies interactions between multiple subsystems (e.g., orchestrator with mocked LLM providers, complete audio pipeline).
 - **`tests/manual/`**: Holds instructions and verification protocols for scenarios where automation is unfeasible (e.g., physical microphone capture, desktop UI visual rendering).
 
 ---
@@ -66,9 +82,12 @@ Strict naming conventions ensure automated discovery by pytest:
 
 ---
 
-## Current Test Coverage (M0)
+## Current Test Coverage (M2 Status)
 
-In Milestone M0, test coverage focuses on the foundation subsystems:
+- **M0**: 52 unit tests verifying configuration, logging, and protocols.
+- **M1**: 90 unit tests passed, 1 skipped (live API test skipped when `LLM_API_KEY` is not set), 0 failed.
+- **M2**: 148 unit and integration tests passed, 1 skipped, 0 failed.
+
 
 ### 1. Configuration System (`tests/unit/test_config.py`)
 - **Default Loading**: Validates default values across `AppSettings`, `LoggingSettings`, and `LLMSettings`.

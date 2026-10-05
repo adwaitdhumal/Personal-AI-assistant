@@ -15,48 +15,66 @@ The assistant architecture is governed by four primary design pillars:
 
 ---
 
-## Current Architecture (M1 Status)
+## Current Architecture (M2 Status)
 
-With Milestone M1 complete, the architecture implements the core application layer:
+The assistant features decoupled text orchestration (M1) and a non-invasive voice interface adapter (M2):
 
 ```text
-                                  User Input (Text)
-                                         |
-                                         v
-+---------------------------------------------------------------------------------+
-|                       src/agent/orchestrator/orchestrator.py                    |
-|  - AgentOrchestrator: coordinates input, history, model, and streaming tokens   |
-|  - Input validation, domain exception handling, and structured observability    |
-+---------------------------------------------------------------------------------+
+                                  [ Microphone ]
+                                        |
+                                        v (AudioData / PCM WAV)
+                             +-----------------------+
+                             |      STTProvider      |
+                             | (Whisper / Mock STT)  |
+                             +-----------------------+
+                                        |
+                                        v (Transcribed Text)
++-----------------------------------------------------------------------------------+
+|                        src/voice/service/voice_assistant.py                       |
+|  VoiceAssistant: external adapter connecting audio to the core agent              |
++-----------------------------------------------------------------------------------+
+                                        |
+                                        v (User Input)
++-----------------------------------------------------------------------------------+
+|                       src/agent/orchestrator/orchestrator.py                      |
+|  AgentOrchestrator: coordinates input, history, model, and streaming tokens       |
+|  (Remains 100% decoupled and independent of audio devices or speech formats)       |
++-----------------------------------------------------------------------------------+
                          |                               |
                          v                               v
-+------------------------------------+   +----------------------------------------+
-| src/agent/context/conversation.py  |   |    src/llm/providers/factory.py        |
-|  - ConversationContext             |   |     - create_llm_provider(settings)    |
-|  - Ordered message history         |   +----------------------------------------+
-|  - System prompt management        |                   |
-|  - Sliding-window pruning          |                   v
-+------------------------------------+   +----------------------------------------+
-                                         | src/llm/providers/openai_provider.py   |
-                                         |  - OpenAIProvider (AsyncOpenAI client) |
-                                         |  - Streaming & unary token delivery    |
-                                         |  - SDK-to-Domain exception translation |
-                                         +----------------------------------------+
-                                                         |
-                                                         v
-                                         +----------------------------------------+
-                                         |    src/llm/interfaces/exceptions.py    |
-                                         |     - LLMError, LLMProviderError,      |
-                                         |       LLMAuthenticationError, etc.     |
-                                         +----------------------------------------+
++------------------------------------+   +------------------------------------------+
+| src/agent/context/conversation.py  |   |        src/llm/providers/factory.py      |
+|  - ConversationContext             |   |         - create_llm_provider(settings)  |
+|  - Ordered message history         |   +------------------------------------------+
+|  - System prompt management        |                     |
+|  - Sliding-window pruning          |                     v
++------------------------------------+   +------------------------------------------+
+                                         |   src/llm/providers/openai_provider.py   |
+                                         |    - OpenAIProvider (AsyncOpenAI client) |
+                                         +------------------------------------------+
+                                        |
+                                        v (Assistant Text Response)
+                             +-----------------------+
+                             |      TTSProvider      |
+                             | (OpenAI / SAPI / Mock)|
+                             +-----------------------+
+                                        |
+                                        v (AudioData / WAV)
+                                   [ Speaker ]
 ```
 
-- **Configuration (`src/config/settings.py`)**: Built on `pydantic-settings` with type safety, value constraints, and immutable models.
-- **Structured Logging (`src/config/logging.py`)**: Configured via `structlog` to provide structured contextual key-value logging for traceability.
-- **Provider Protocol (`src/llm/interfaces/provider.py`)**: Defines structural subtyping contracts (`LLMProvider`) that require zero inheritance and support asynchronous token streaming.
-- **LLM Domain Exceptions (`src/llm/interfaces/exceptions.py`)**: Isolates the orchestrator from SDK vendor exceptions.
-- **Conversation Context (`src/agent/context/conversation.py`)**: Decoupled message history management with sliding-window capacity control.
-- **Agent Orchestrator (`src/agent/orchestrator/orchestrator.py`)**: Application coordinator for conversational text interactions.
+- **Configuration (`src/config/settings.py`)**: Built on `pydantic-settings` with `AppSettings`, `LLMSettings`, `STTSettings`, `TTSSettings`, and `AudioSettings`.
+- **Structured Logging (`src/config/logging.py`)**: Structured contextual key-value logging via `structlog`.
+- **LLM Layer (`src/llm/`)**: `LLMProvider` Protocol, domain exceptions (`LLMError`), and concrete `OpenAIProvider`.
+- **Conversation Context (`src/agent/context/`)**: Multi-turn history management with sliding-window pruning.
+- **Agent Orchestrator (`src/agent/orchestrator/`)**: Pure text conversational coordinator.
+- **Voice Subsystem (`src/voice/`)**:
+  - `interfaces/`: `STTProvider` and `TTSProvider` protocols, `AudioData` in-memory models, and domain exceptions (`AudioError`, `STTError`, `TTSError`).
+  - `stt/`: `OpenAIWhisperSTTProvider` and `MockSTTProvider`.
+  - `tts/`: `OpenAITTSProvider`, `WindowsSapiTTSProvider` (offline native Windows), and `MockTTSProvider`.
+  - `audio/`: `AudioDeviceManager`, `AudioRecorder`, and `AudioPlayer` wrapping PortAudio (`sounddevice`).
+  - `service/`: `VoiceAssistant` adapter executing the complete voice pipeline with graceful degradation.
+
 
 ---
 
