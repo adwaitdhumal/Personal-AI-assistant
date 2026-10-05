@@ -1,4 +1,3 @@
-
 """Activation UI Controller.
 
 Subscribes to VoiceStateMachine state transitions and drives
@@ -6,6 +5,8 @@ the ambient activation overlay through corresponding visual states.
 """
 
 from __future__ import annotations
+
+from typing import Optional
 
 from src.config.logging import get_logger
 from src.ui.activation_overlay import OverlayRendererProtocol
@@ -25,14 +26,10 @@ class ActivationUIController:
         self,
         overlay: OverlayRendererProtocol | None = None,
         enabled: bool = True,
-        origin_x: int | None = None,
-        origin_y: int | None = None,
     ) -> None:
         self._overlay = overlay
         self._enabled = enabled
         self._current_visual_state = OverlayVisualState.HIDDEN
-        self._origin_x = origin_x
-        self._origin_y = origin_y
 
     @property
     def enabled(self) -> bool:
@@ -52,28 +49,30 @@ class ActivationUIController:
     def overlay(self) -> OverlayRendererProtocol | None:
         return self._overlay
 
-    @property
-    def origin(self) -> tuple[int | None, int | None]:
-        return (self._origin_x, self._origin_y)
+    def set_origin(self, x: int, y: int) -> None:
+        """Set screen origin coordinates (e.g. Addy button location)."""
+        if self._overlay and hasattr(self._overlay, "set_origin"):
+            self._overlay.set_origin(x, y)
 
-    def set_origin(self, origin_x: int | None, origin_y: int | None) -> None:
-        """Configure button origin coordinates for activation energy expansion."""
-        self._origin_x = origin_x
-        self._origin_y = origin_y
-
-    def activate(self, origin_x: int | None = None, origin_y: int | None = None) -> None:
-        """Directly trigger activation animation."""
-        ox = origin_x if origin_x is not None else self._origin_x
-        oy = origin_y if origin_y is not None else self._origin_y
+    def activate(self, origin_x: Optional[int] = None, origin_y: Optional[int] = None) -> None:
+        """Trigger activation sequence originating from a specified location."""
+        if not self._enabled or not self._overlay:
+            return
+        if hasattr(self._overlay, "activate"):
+            self._overlay.activate(origin_x, origin_y)
+        else:
+            self._overlay.set_state(OverlayVisualState.ACTIVATING)
         self._current_visual_state = OverlayVisualState.ACTIVATING
-        if self._enabled and self._overlay:
-            self._overlay.set_state(OverlayVisualState.ACTIVATING, origin_x=ox, origin_y=oy)
 
     def deactivate(self) -> None:
-        """Directly trigger smooth deactivation animation."""
-        self._current_visual_state = OverlayVisualState.DEACTIVATING
-        if self._enabled and self._overlay:
-            self._overlay.set_state(OverlayVisualState.DEACTIVATING)
+        """Trigger smooth deactivation contraction."""
+        if not self._enabled or not self._overlay:
+            return
+        if hasattr(self._overlay, "deactivate"):
+            self._overlay.deactivate()
+        else:
+            self._overlay.set_state(OverlayVisualState.HIDDEN)
+        self._current_visual_state = OverlayVisualState.HIDDEN
 
     def start(self) -> None:
         """Start the overlay renderer."""
@@ -105,11 +104,7 @@ class ActivationUIController:
         target_visual_state = self._map_voice_state_to_visual(new_state)
         if target_visual_state != self._current_visual_state:
             self._current_visual_state = target_visual_state
-            self._overlay.set_state(
-                target_visual_state,
-                origin_x=self._origin_x,
-                origin_y=self._origin_y,
-            )
+            self._overlay.set_state(target_visual_state)
             logger.debug(
                 "ui_visual_state_updated",
                 voice_state=new_state.name,

@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import os
 import sys
 from typing import AsyncIterator
 
@@ -78,78 +77,57 @@ def print_banner() -> None:
 
 
 async def run_ui_visual_test() -> None:
-    """Standalone visual demonstration of Siri-Style Ambient Activation UI Overlay."""
-    settings = get_settings()
-    is_mock = settings.wake_word.detector.lower().strip() == "mock"
-    has_model = bool(settings.wake_word.model_path and os.path.isfile(settings.wake_word.model_path))
-    wake_status = "SIMULATED (Mock Detector)" if is_mock else ("REAL LOCAL NEURAL" if has_model else "BLOCKED BY MODEL AVAILABILITY")
-
-    print("\n" + "=" * 75)
-    print("  ADDY SIRI-STYLE AMBIENT ACTIVATION UI - VISUAL DEMONSTRATION")
-    print("=" * 75)
-    print(f"  Renderer:        REAL (Win32 DWM 32-bit Layered Alpha Compositing)")
-    print(f"  Overlay:         REAL (Borderless, Click-Through, Non-Activating)")
-    print(f"  Visual Quality:  SOFT AMBIENT GLOW (No hard rectangular borders)")
-    print(f"  Wake Detection:  {wake_status}")
-    print("-" * 75)
-    print("  INTERACTION VERIFICATION:")
+    """Standalone visual demonstration of Siri-Style Ambient Activation UI."""
+    print("\n[UI TEST] Launching Siri-Style Ambient Activation Overlay...")
+    print("  Testing organic, multi-field diffused ambient light on Windows desktop:")
+    print("  1. ACTIVATING   - Button bloom at origin -> traveling light wave -> perimeter ignition")
+    print("  2. LISTENING    - Soft, organic traveling light fields drifting along perimeter")
+    print("  3. PROCESSING   - Energized shimmering aurora fields")
+    print("  4. SPEAKING     - Rhythmic natural speech cadence pulse")
+    print("  5. DEACTIVATING - Smooth radial contraction and exponential fade-out to transparent")
+    print("\n  INTERACTIVITY VERIFICATION:")
     print("  - Center is 100% transparent and click-through.")
-    print("  - Try clicking any background window (Brave browser, VS Code, terminal).")
+    print("  - Try clicking any background window (e.g. Brave browser, code editor, terminal).")
     print("  - Background applications remain fully interactive without focus loss!\n")
 
-    # Discover screen resolution to position button origin realistically
-    import ctypes
-    screen_w = ctypes.windll.user32.GetSystemMetrics(0)
-    screen_h = ctypes.windll.user32.GetSystemMetrics(1)
-    button_origin_x = int(screen_w * 0.85)
-    button_origin_y = int(screen_h * 0.85)
-
-    overlay = AmbientActivationOverlay(OverlayConfig(
-        target_fps=40,
-        glow_depth=95,
-        origin_x=button_origin_x,
-        origin_y=button_origin_y,
-    ))
+    overlay = AmbientActivationOverlay(OverlayConfig(target_fps=40))
     overlay.start()
 
     try:
-        # Phase 1: Button-Origin Activation
-        print(f"  [Phase 1] Button-Origin Activation at ({button_origin_x}, {button_origin_y})")
-        print("            - Soft luminous energy originates at Addy button")
-        print("            - Wave rapidly expands and travels outward toward display borders")
-        overlay.activate(origin_x=button_origin_x, origin_y=button_origin_y)
-        await asyncio.sleep(1.2)
+        # 1. ACTIVATING from button origin
+        origin_x = overlay._screen_w - 90
+        origin_y = overlay._screen_h - 90
+        print(f"  --> State: ACTIVATING [Origin: ({origin_x}, {origin_y}) -> Wave expansion -> Perimeter takeover] [3.0s]")
+        overlay.activate(origin_x=origin_x, origin_y=origin_y)
+        await asyncio.sleep(3.0)
 
-        # Phase 2: Full Ambient Listening Mode
-        print("  [Phase 2] Full Ambient Listening Animation (4.0s)")
-        print("            - Soft multi-color breathing glow along screen perimeter")
-        print("            - Continuous harmonic light waves traveling around borders")
+        # 2. LISTENING
+        print("  --> State: LISTENING [Organic traveling light fields, soft breathing] [4.0s]")
         overlay.set_state(OverlayVisualState.LISTENING)
         await asyncio.sleep(4.0)
 
-        # Phase 3: Processing Mode
-        print("  [Phase 3] Processing / Reasoning Animation (3.5s)")
-        print("            - Active flowing shimmer wave with shifting iridescent gradients")
-        print("            - Dynamic velocity and subtle atmospheric shimmer")
+        # 3. PROCESSING
+        print("  --> State: PROCESSING [Energized multi-field shimmer] [3.5s]")
         overlay.set_state(OverlayVisualState.PROCESSING)
         await asyncio.sleep(3.5)
 
-        # Phase 4: Speaking Mode
-        print("  [Phase 4] Speaking / Response Animation (3.5s)")
-        print("            - Rhythmic ambient pulses undulating with voice speech cadence")
-        print("            - Dynamic depth breathing matching synthesized response")
+        # 4. SPEAKING
+        print("  --> State: SPEAKING [Simulated speech cadence pulse] [3.5s]")
         overlay.set_state(OverlayVisualState.SPEAKING)
         await asyncio.sleep(3.5)
 
-        # Phase 5: Smooth Deactivation
-        print("  [Phase 5] Smooth Deactivation & Contraction (1.5s)")
-        print("            - Light gently contracts and smoothly fades away to completely invisible")
+        # 5. DEACTIVATING
+        print("  --> State: DEACTIVATING [Smooth contraction & fade-out] [1.5s]")
         overlay.deactivate()
         await asyncio.sleep(1.5)
 
+        print("  --> State: HIDDEN [Window cleared & invisible] [1.0s]")
+        await asyncio.sleep(1.0)
+
     finally:
         overlay.stop()
-        print("\n[+] Siri-Style Ambient UI Visual Test completed successfully.")
+        print("\n[+] Siri-Style UI Visual Test completed successfully.")
+
 
 
 async def run_simulated_hands_free_test(enable_ui: bool = True) -> None:

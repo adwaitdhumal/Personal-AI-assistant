@@ -241,21 +241,18 @@ ActivationUIController (Observer)
         │ set_state(visual_state)
         ▼
 AmbientActivationOverlay (Renderer)
-        ├── Native Win32 Layered Window (WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW)
-        ├── Win32 DWM 32-bit Per-Pixel Alpha (UpdateLayeredWindow with ULW_ALPHA, AC_SRC_ALPHA)
-        ├── 32-bit Pre-Multiplied BGRA DIB Section mapped to NumPy memory array
-        ├── Soft inward feathered falloffs (30-120px) & 1024-entry cyclic gradient LUT (Violet, Purple, Magenta, Blue, Cyan)
-        └── 100% transparent click-through center (zero focus theft, underlying apps fully interactive)
+        ├── Win32 Layered Window (WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW)
+        ├── DWM Transparency Color Key (#010101 -> 100% click-through center)
+        └── Edge Glow Canvas (30 FPS multi-layer border glow rendering)
 ```
 
 ### Overlay Visual States
-- **HIDDEN**: Buffer cleared to zero alpha; window hidden.
-- **ACTIVATING**: Light originates at button position `(origin_x, origin_y)`, rapidly expands outward, and propagates to the screen perimeter.
-- **LISTENING**: Soft, multi-colored ambient perimeter glow with traveling harmonic wave packets circulating along the borders.
-- **PROCESSING**: Accelerated counter-rotating wave packets creating a dynamic shimmering border during LLM and tool execution.
-- **SPEAKING**: Harmonically pulsing perimeter amplitude modulated to simulate voice speech cadence during TTS playback.
-- **DEACTIVATING**: Smooth radial contraction and exponential fade-out back to complete invisibility (`HIDDEN`).
-- **ERROR**: Soft warm amber/red localized perimeter alert pulse on errors.
+- **HIDDEN**: Canvas fully cleared and invisible.
+- **ACTIVATING**: High-energy radial edge pulse upon wake-word detection.
+- **LISTENING**: Gentle breathing wave along screen perimeter while recording speech.
+- **PROCESSING**: Rotating gradient shimmer while LLM and tools execute.
+- **SPEAKING**: Rhythmic glowing border synchronized with TTS speech playback.
+- **ERROR**: Amber/crimson edge alert pulse on errors.
 
 ---
 
@@ -268,9 +265,8 @@ AmbientActivationOverlay (Renderer)
 - **HTTP Client**: `httpx` (v0.27+)
 - **Audio Capture & Synthesis**: `sounddevice` (v0.5+), `numpy` (v1.26+), Windows SAPI
 - **Wake Word Engine**: `openwakeword` (v0.6+), `onnxruntime` (v1.18+)
-- **Desktop UI & Windowing**: `ctypes` (Win32 DWM / user32 / gdi32 32-bit alpha compositing, extended styles)
+- **Desktop UI & Windowing**: `tkinter`, `ctypes` (Win32 DWM / user32 extended window styles)
 - **OS & System Metrics**: `psutil` (v5.9+), `ctypes` (Win32 user32 APIs)
 - **Windows Core Audio**: `pycaw` (COM API volume management)
 - **Display Capture**: `mss` (v10.0+), `pillow` (v10.0+)
 - **Testing Framework**: `pytest` (v8.0+), `pytest-asyncio` (v0.23+)
-
