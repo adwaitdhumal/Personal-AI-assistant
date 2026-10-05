@@ -261,4 +261,92 @@ The `AgentOrchestrator` remains 100% audio-agnostic. If TTS fails, the adapter d
 - **Positive**: Strict adherence to Clean Architecture. Text and voice interfaces share identical orchestration logic. Hardware or voice failures cannot corrupt conversation context.
 - **Negative**: Adds an extra delegation hop in the call stack.
 
+---
+
+## ADR-015: Tool Abstraction & Structured Result Protocol (`Tool`, `ToolResult`)
+
+### Status
+Accepted
+
+### Context
+Milestone M3 enables the assistant to interact with the host Windows machine. In naïve implementations, models directly run shell strings or tools return raw strings without structured metadata. This leads to brittle parsing, security vulnerabilities, and difficulties capturing execution metrics or errors.
+
+### Decision
+We introduce:
+1. `Tool` protocol (`@runtime_checkable`) and `BaseTool` class:
+   - Properties: `name`, `description`, `parameters_schema` (JSON Schema), `permission_tier`.
+   - Method: `async def execute(arguments: dict[str, Any]) -> ToolResult`.
+2. `ToolResult` model:
+   - Strongly typed fields: `success: bool`, `tool_name: str`, `result_data: Any`, `error: str | None`, `execution_metadata: dict[str, Any]` (measuring execution timing in milliseconds).
+3. `ToolDefinition`: Declarative schema model convertible to OpenAI function-calling format.
+
+### Consequences
+- **Positive**: Uniform contract across all tools. Caller receives rich structured data and guaranteed error containment.
+- **Negative**: Tools must declare explicit JSON schemas and return structured dictionaries or primitives rather than arbitrary strings.
+
+---
+
+## ADR-016: Centralized `ToolRegistry` for Discovery and Schema Generation
+
+### Status
+Accepted
+
+### Context
+The application needs a single source of truth for available capabilities to prevent unauthorized tool execution, handle duplicate registrations safely, and dynamically provide tool schemas to LLM providers during inference.
+
+### Decision
+We implement `ToolRegistry` in `src/tools/registry/registry.py`:
+- Registration with duplicate name detection (requires explicit `overwrite=True` to replace).
+- Lookup, listing, and unregistration methods.
+- Dynamic export of OpenAI-compatible function schemas (`get_schemas()`) and domain definitions (`get_definitions()`).
+
+### Consequences
+- **Positive**: Explicit inventory of capabilities; easy extensibility; LLM prompt generation is completely decoupled from tool implementations.
+- **Negative**: All tools must be explicitly registered prior to orchestrator execution.
+
+---
+
+## ADR-017: Independent Application-Enforced Permission Subsystem (`PermissionManager`, `PermissionPolicy`)
+
+### Status
+Accepted
+
+### Context
+LLMs can be tricked via jailbreaks, indirect prompt injections, or hallucinations into requesting dangerous system operations. A critical architectural requirement is that the permission policy must NEVER be evaluated or trusted based solely on LLM decisions; the application layer must independently enforce access control.
+
+### Decision
+We establish a multi-tier permission architecture in `src/tools/permissions/`:
+1. `PermissionTier`: `SAFE`, `CONFIRMATION_REQUIRED`, and `BLOCKED`.
+2. `PermissionPolicy`: Rules defining tool tier assignments, prohibited shell injection patterns (e.g. `;`, `|`, `&&`, `$()`, `cmd.exe`, `powershell`), and prohibited paths (`..`, `Windows\System32\config`, credentials).
+3. `PermissionManager`: Independent policy engine. Before any tool executes, it evaluates tool permissions and validates argument safety. Violations are blocked immediately with `PermissionDecision(allowed=False, tier=BLOCKED)`.
+
+### Consequences
+- **Positive**: Strict defense-in-depth security. Malicious inputs or model hallucinations are intercepted before reaching OS boundaries.
+- **Negative**: Requires maintaining and refining prohibited patterns and permission rules as new tools are introduced.
+
+---
+
+## ADR-018: Safe Windows PC Interaction with Zero-Shell Execution and Application Whitelisting
+
+### Status
+Accepted
+
+### Context
+Interacting with the user's laptop requires executing local operations (querying CPU/RAM, opening apps, searching files). Using arbitrary shell commands (`subprocess.run(command, shell=True)`) is fundamentally insecure.
+
+### Decision
+We implement concrete safe Windows tools in `src/tools/windows/`:
+1. **Zero Shell Execution**: We never invoke shell interpreters (`shell=False`). Executables are spawned via `asyncio.create_subprocess_exec` with binary paths resolved by `shutil.which`.
+2. **Strict Application Whitelist**: `AppLauncherTool` only permits pre-approved application keys (`chrome`, `notepad`, `calc`, `code`, `explorer`, `paint`, `terminal`). Arbitrary binaries or scripts are rejected.
+3. **Bounded Read-Only Filesystem Operations**:
+   - `FileSearchTool`: Capped result limits (max 50), skips high-volume system directories (`AppData`, `.git`, `Windows`), strictly read-only.
+   - `FileMetadataTool`: Non-mutating stat inspection.
+   - `FileReadTool`: Capped text reading (max 50 KB), rejects binary files with null bytes, rejects path traversal (`..`).
+4. **Standard Metrics Library**: `psutil` is used for reliable CPU, RAM, disk, and process status inspection without scraping CLI commands.
+
+### Consequences
+- **Positive**: Laptop operations are guaranteed safe, non-destructive, and resilient to command injection.
+- **Negative**: Tools cannot execute unsupported arbitrary software unless explicitly added to the approved whitelist.
+
+
 

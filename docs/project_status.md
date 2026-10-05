@@ -9,63 +9,65 @@ Tracking project milestones, progress, and deliverable verification for the Pers
 | Milestone | Name | Status | Date |
 | :--- | :--- | :---: | :--- |
 | **M0** | Architecture & Repository Foundation | ✅ Complete | 2026-10-05 |
-| **M1** | Basic AI Assistant (Text Conversation) | ✅ Complete | 2026-10-05 |
+| **M1** | Basic AI Assistant (Conversation & Context) | ✅ Complete | 2026-10-05 |
 | **M2** | Voice Interface (Speech-to-Text & Text-to-Speech) | ✅ Complete | 2026-10-05 |
-| **M3** | PC Tools (System Monitoring, Apps, Files) | ⬜ Not Started | Pending |
-| **M4** | Tool Calling / Agent Framework | ⬜ Not Started | Pending |
-| **M5** | RAG / Personal Knowledge Retrieval | ⬜ Not Started | Pending |
-| **M6** | Web Intelligence | ⬜ Not Started | Pending |
-| **M7** | Screen Understanding & Vision | ⬜ Not Started | Pending |
-| **M8** | Persistent Memory & Context Management | ⬜ Not Started | Pending |
-| **M9** | Advanced Multi-Step Agentic Planning | ⬜ Not Started | Pending |
-| **M10** | Production Desktop Application | ⬜ Not Started | Pending |
+| **M3** | Tool Execution & PC Control Foundation | ✅ Complete | 2026-10-05 |
+| **M4** | PC Automation & Windows OS Integration | ⬜ Not Started | Pending Approval |
+| **M5** | Knowledge & Retrieval-Augmented Generation (RAG) | ⬜ Not Started | Pending |
+| **M6** | Persistent Memory & Context Management | ⬜ Not Started | Pending |
+| **M7** | Screen Understanding & Multimodal Vision | ⬜ Not Started | Pending |
+| **M8** | Desktop GUI Application | ⬜ Not Started | Pending |
+| **M9** | Security Hardening & Permissions Sandbox | ⬜ Not Started | Pending |
+| **M10** | Production Packaging & Release Polish | ⬜ Not Started | Pending |
 
 ---
 
-## M0 Deliverables Checklist
+## M3 Deliverables Checklist (Tool Execution & PC Control Foundation)
 
-All milestone deliverables for M0 (Architecture & Repository Foundation) have been completed and validated:
+All milestone deliverables for M3 have been completed and verified:
 
-- [x] **Git Repository Setup**: Repository initialized with standard `.gitignore` tailored for Python, virtual environments, IDE artifacts, and Windows OS files.
-- [x] **Packaging (`pyproject.toml`)**: Modern PEP 621 packaging standard with setuptools, dependencies, optional dev dependencies, and pytest configuration.
-- [x] **Configuration Template (`.env.example`)**: Documented environment variables covering application runtime, logging, and future LLM provider settings.
-- [x] **Configuration System (`src/config/settings.py`)**: Layered settings using `pydantic-settings` supporting environment overrides, `.env` file loading, validation, and frozen immutability.
-- [x] **Structured Logging (`src/config/logging.py`)**: Centralized `structlog` setup providing colored console output for development and structured JSON output for production.
-- [x] **LLM Provider Interface (`src/llm/interfaces/`)**: Asynchronous `LLMProvider` Protocol utilizing structural subtyping alongside Pydantic models for messages, streaming chunks, and token metrics.
-- [x] **Testing Infrastructure (`tests/`)**: Automated test suite with `pytest` and `pytest-asyncio`, including shared fixtures for pristine environment tests and settings cache isolation.
-- [x] **Comprehensive Documentation (`docs/`)**: Architecture overview, Architecture Decision Records (ADRs), testing strategy, and project milestone tracking.
-- [x] **Project Readme (`README.md`)**: Full project documentation with quick start steps, directory tree, architectural pointers, and MIT licensing.
-
----
-
-## M1 Deliverables Checklist
-
-Milestone M1 (Basic AI Assistant) completed on 2026-10-05.
-Test Results: **90 passed, 1 skipped, 0 failed** (0 broken tests).
-
-- [x] **LLM Domain Exceptions (`src/llm/interfaces/exceptions.py`)**: Hierarchical vendor-agnostic exceptions (`LLMError`, `LLMProviderError`, `LLMAuthenticationError`, `LLMRateLimitError`, `LLMTimeoutError`, `LLMConnectionError`).
-- [x] **OpenAI Provider Implementation (`src/llm/providers/openai_provider.py`)**: First concrete `LLMProvider` implementation supporting `gpt-4o-mini`, streaming responses, custom `base_url`, configurable timeout, and robust exception mapping.
-- [x] **Provider Factory (`src/llm/providers/factory.py`)**: Clean factory creating concrete `LLMProvider` instances from `LLMSettings`.
-- [x] **Conversation Context Management (`src/agent/context/conversation.py`)**: Provider-agnostic message history management supporting system prompts, multi-turn dialogue, serialization, and sliding-window pruning.
-- [x] **Agent Orchestrator (`src/agent/orchestrator/orchestrator.py`)**: Application layer managing text input, context updates, LLM dispatch, streaming token handling, input validation, and structured observability logging.
-- [x] **Manual Test Script (`scripts/run_assistant.py`)**: End-to-end interactive terminal REPL demonstrating live conversation, streaming, and command utilities (`/clear`, `/history`, `/stream`, `/exit`).
-- [x] **Documentation & ADRs**: Updated architecture guide, project status, test strategy, and Architecture Decision Records (ADR-007 through ADR-010).
+- [x] **Tool Protocol & Base Model (`src/tools/interfaces/`)**: Declarative `Tool` protocol, `BaseTool`, and typed `ToolResult`, `ToolDefinition`, and `ToolCall` models.
+- [x] **Tool Registry (`src/tools/registry/`)**: Central registry for tool discovery, lookup, duplicate protection, unregistration, and OpenAI-compatible schema export.
+- [x] **Permission Management & Policy (`src/tools/permissions/`)**: Independent `PermissionManager` and `PermissionPolicy` with explicit tiers (`SAFE`, `CONFIRMATION_REQUIRED`, `BLOCKED`). Rejects shell injection patterns and path traversal out of hand.
+- [x] **Tool Executor (`src/tools/executor/`)**: Coordinated execution pipeline with pre-execution schema argument validation, permission checks, timing metrics, and non-crashing exception containment.
+- [x] **Initial Windows Safe Tools (`src/tools/windows/`)**:
+  - `SystemInfoTool` (`get_system_info`): Queries real-time CPU, RAM, disk, and OS platform metrics.
+  - `AppLauncherTool` (`open_application`): Strictly whitelisted desktop application launcher (zero shell execution).
+  - `AppStatusTool` (`get_application_status`): Process inspector checking running applications and instance counts.
+  - `FileSearchTool` (`search_files`): Bounded read-only filename pattern search skipping sensitive/system directories.
+  - `FileMetadataTool` (`get_file_metadata`): Inspects file size, timestamps, and attributes without modifying data.
+  - `FileReadTool` (`read_file_text`): Safe, size-bounded text reader with binary detection.
+- [x] **Agent Orchestrator Integration**: `AgentOrchestrator` seamlessly executes both native `tool_calls` and structured JSON fallback calls, records tool output in context, and prompts for natural-language synthesis.
+- [x] **Voice Assistant Compatibility**: Preserved complete transparency for `VoiceAssistant` adapter without audio-layer refactoring.
+- [x] **Testing & Verification**: 215 automated tests passing (unit and end-to-end integration) and manual verification script `scripts/test_tools.py`.
 
 ---
 
-## M2 Deliverables Checklist
+## M2 Deliverables Checklist (Voice Interface)
 
-Milestone M2 (Voice Interface) completed on 2026-10-05.
-Test Results: **148 passed, 1 skipped, 0 failed** (0 broken tests).
+- [x] **STT/TTS Protocols**: Strongly-typed `STTProvider` and `TTSProvider` protocols.
+- [x] **In-Memory Audio**: `AudioData` buffer model with zero permanent disk writes.
+- [x] **STT Providers**: `OpenAIWhisperSTTProvider` cloud and `MockSTTProvider`.
+- [x] **TTS Providers**: `WindowsSapiTTSProvider` local offline and `OpenAITTSProvider` cloud.
+- [x] **Hardware Management**: `AudioDeviceManager`, `AudioRecorder`, and `AudioPlayer` via `sounddevice`.
+- [x] **Voice Assistant Adapter**: `VoiceAssistant` wrapping `AgentOrchestrator` with graceful fallback.
 
-- [x] **In-Memory Audio Models (`src/voice/interfaces/models.py`)**: Created `AudioData` (WAV/PCM byte buffer with duration/size helpers), `STTResponse`, and `TTSResponse`. Adheres strictly to security rules (no permanent audio files written to disk, zero raw microphone logs).
-- [x] **Voice Domain Exceptions (`src/voice/interfaces/exceptions.py`)**: Created `AudioError`, `AudioDeviceError`, `EmptyAudioError`, `STTError` hierarchy, and `TTSError` hierarchy.
-- [x] **STT & TTS Provider Protocols (`src/voice/interfaces/stt.py`, `src/voice/interfaces/tts.py`)**: Structural subtyping protocols `STTProvider` and `TTSProvider`.
-- [x] **Concrete STT Providers (`src/voice/stt/`)**: Implemented `OpenAIWhisperSTTProvider` (supports Whisper-1 and OpenAI-compatible endpoints) and `MockSTTProvider`. Created `create_stt_provider` factory.
-- [x] **Concrete TTS Providers (`src/voice/tts/`)**: Implemented `OpenAITTSProvider` (neural voices), `WindowsSapiTTSProvider` (offline native Windows SAPI speech synthesis, zero API keys required), and `MockTTSProvider`. Created `create_tts_provider` factory.
-- [x] **Audio Hardware Management (`src/voice/audio/`)**: Implemented `AudioDeviceManager` (enumerates mics and speakers), `AudioRecorder` (records in-memory PCM WAV via `sounddevice`), and `AudioPlayer` (plays audio via `sounddevice`).
-- [x] **VoiceAssistant Adapter (`src/voice/service/voice_assistant.py`)**: Non-invasive adapter wrapping `AgentOrchestrator`: `Microphone -> STT -> Orchestrator -> TTS -> Speaker`. Handles device failures, empty audio, STT/TTS errors, and graceful text-only degradation.
-- [x] **Manual Hardware Validation Script (`scripts/test_voice_assistant.py`)**: Script inspecting available devices, selecting default mic/speaker, executing a live voice turn, and reporting transcription, response, and TTS synthesis.
-- [x] **Full Test Suite**: 58 new unit and integration tests (148 passed, 1 skipped, 0 failed total) verifying all voice models, protocols, providers, error paths, and end-to-end pipeline.
-- [x] **Documentation & ADRs**: Updated README, architecture, testing, and documented ADR-011 through ADR-014.
+---
 
+## M1 Deliverables Checklist (Basic AI Assistant)
+
+- [x] **Concrete LLM Provider**: `OpenAIProvider` wrapping AsyncOpenAI.
+- [x] **Provider Factory**: `create_llm_provider` instantiation factory.
+- [x] **Conversation Context**: `ConversationContext` with sliding window pruning.
+- [x] **Agent Orchestrator**: `AgentOrchestrator` text pipeline.
+- [x] **Interactive CLI**: `scripts/run_assistant.py` REPL.
+
+---
+
+## M0 Deliverables Checklist (Architecture & Foundation)
+
+- [x] **Git Repository Setup**: Repository initialized with standard `.gitignore`.
+- [x] **Packaging (`pyproject.toml`)**: Modern PEP 621 packaging standard.
+- [x] **Configuration System (`src/config/settings.py`)**: Layered settings using `pydantic-settings`.
+- [x] **Structured Logging (`src/config/logging.py`)**: Centralized `structlog` setup.
+- [x] **LLM Provider Interface (`src/llm/interfaces/`)**: Asynchronous `LLMProvider` Protocol.

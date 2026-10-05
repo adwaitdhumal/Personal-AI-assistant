@@ -7,6 +7,7 @@ Translates vendor-specific exceptions into domain LLMError exceptions.
 
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -25,6 +26,7 @@ from src.llm.interfaces.models import (
     LLMResponseChunk,
     Message,
     TokenUsage,
+    ToolCall,
 )
 
 
@@ -82,6 +84,20 @@ class OpenAIProvider:
             }
             if msg.name:
                 entry["name"] = msg.name
+            if msg.tool_call_id:
+                entry["tool_call_id"] = msg.tool_call_id
+            if msg.tool_calls:
+                entry["tool_calls"] = [
+                    {
+                        "id": tc.id,
+                        "type": "function",
+                        "function": {
+                            "name": tc.tool_name,
+                            "arguments": json.dumps(tc.arguments) if isinstance(tc.arguments, dict) else str(tc.arguments),
+                        },
+                    }
+                    for tc in msg.tool_calls
+                ]
             formatted.append(entry)
         return formatted
 
@@ -145,8 +161,24 @@ class OpenAIProvider:
             ) from e
 
         choice = response.choices[0] if response.choices else None
-        content = choice.message.content or "" if choice else ""
+        content = choice.message.content or "" if choice and choice.message else ""
         finish_reason = choice.finish_reason or "" if choice else ""
+
+        parsed_tool_calls: list[ToolCall] = []
+        if choice and choice.message and getattr(choice.message, "tool_calls", None):
+            for tc in choice.message.tool_calls:
+                fn = tc.function
+                try:
+                    args = json.loads(fn.arguments) if fn.arguments else {}
+                except Exception:
+                    args = {}
+                parsed_tool_calls.append(
+                    ToolCall(
+                        id=tc.id or "",
+                        tool_name=fn.name or "",
+                        arguments=args,
+                    )
+                )
 
         usage = TokenUsage()
         if response.usage:
@@ -160,6 +192,7 @@ class OpenAIProvider:
             model=response.model or self._model,
             usage=usage,
             finish_reason=finish_reason,
+            tool_calls=parsed_tool_calls,
         )
 
     async def complete_stream(

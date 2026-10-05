@@ -56,9 +56,29 @@ class ConversationContext:
         self.add_message(msg)
         return msg
 
-    def add_assistant_message(self, content: str) -> Message:
+    def add_assistant_message(
+        self,
+        content: str,
+        tool_calls: list[Any] | None = None,
+    ) -> Message:
         """Append an assistant message and return the constructed Message instance."""
-        msg = Message(role=MessageRole.ASSISTANT, content=content)
+        msg = Message(role=MessageRole.ASSISTANT, content=content, tool_calls=tool_calls)
+        self.add_message(msg)
+        return msg
+
+    def add_tool_message(
+        self,
+        content: str,
+        name: str | None = None,
+        tool_call_id: str | None = None,
+    ) -> Message:
+        """Append a tool result message to the conversation history."""
+        msg = Message(
+            role=MessageRole.TOOL,
+            content=content,
+            name=name,
+            tool_call_id=tool_call_id,
+        )
         self.add_message(msg)
         return msg
 

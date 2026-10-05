@@ -8,6 +8,7 @@ ensures runtime validation and serialization.
 from __future__ import annotations
 
 from enum import Enum
+from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -21,12 +22,22 @@ class MessageRole(str, Enum):
     TOOL = "tool"
 
 
+class ToolCall(BaseModel):
+    """A tool invocation requested by the model."""
+
+    id: str = ""
+    tool_name: str
+    arguments: dict[str, Any] = Field(default_factory=dict)
+
+
 class Message(BaseModel):
     """A single message in a conversation."""
 
     role: MessageRole
-    content: str
-    name: str | None = None  # optional sender name for tool messages
+    content: str = ""
+    name: str | None = None  # optional sender/tool name
+    tool_call_id: str | None = None  # id matching ToolCall.id
+    tool_calls: list[ToolCall] | None = None  # tool calls issued by assistant
 
 
 class TokenUsage(BaseModel):
@@ -47,10 +58,11 @@ class LLMResponse(BaseModel):
     of the application is decoupled from provider-specific formats.
     """
 
-    content: str
+    content: str = ""
     model: str
     usage: TokenUsage = Field(default_factory=TokenUsage)
     finish_reason: str = ""
+    tool_calls: list[ToolCall] = Field(default_factory=list)
 
 
 class LLMResponseChunk(BaseModel):
@@ -62,3 +74,4 @@ class LLMResponseChunk(BaseModel):
     content: str = ""
     model: str = ""
     finish_reason: str = ""
+

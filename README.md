@@ -6,22 +6,27 @@ A production-quality, milestone-driven AI desktop assistant for Windows. Designe
 
 ## Current Status
 
-**M2 — Voice Interface: Complete (✅)**
+**M3 — Tool Execution & PC Control Foundation: Complete (✅)**
 
-The assistant includes layered configuration, structured logging, decoupled conversation context, concrete LLM provider (`OpenAIProvider`), Speech-to-Text (`OpenAIWhisperSTTProvider`), Text-to-Speech (`OpenAITTSProvider` and offline `WindowsSapiTTSProvider`), audio hardware I/O (`AudioDeviceManager`, `AudioRecorder`, `AudioPlayer`), and the `VoiceAssistant` adapter. Verified with an automated 149-test suite.
+The core project supports:
+- **Conversation & Orchestration (M1)**: Multi-turn dialogue, context sliding-window pruning, and OpenAI provider integration.
+- **Voice Interface (M2)**: In-memory `AudioData` processing, STT (`OpenAIWhisperSTTProvider`), TTS (`WindowsSapiTTSProvider` offline, `OpenAITTSProvider` cloud), and hardware device management (`sounddevice`).
+- **Tool Execution & Security (M3)**: Declarative `Tool` protocol, `ToolRegistry`, typed `ToolResult`, independent `PermissionManager` (Safe, Confirmation Required, Blocked), and safe Windows PC tools (CPU/RAM metrics, whitelisted app launcher, process status, bounded file search, file metadata, safe text reader).
 
 ---
 
-## Planned Features
+## Features Implemented
 
-- **Natural-Language Conversation**: Multi-turn dialogue with streaming token delivery and provider flexibility (✅ M1).
-- **Voice I/O**: High-accuracy Speech-to-Text (STT) and low-latency Text-to-Speech (TTS) integration with local offline SAPI fallback (✅ M2).
-- **Tool Calling**: Extensible function-calling framework allowing the assistant to inspect and interact with system tools.
-- **PC Automation**: Native Windows automation for desktop apps, window management, and file system tasks.
-- **RAG Over Personal Documents**: Local vector search and semantic retrieval across personal notes and documents.
-- **Screen Understanding**: Multimodal desktop screen capture and visual reasoning.
-- **Persistent Memory**: Short-term conversational context and long-term memory across sessions.
-- **Desktop GUI**: Clean, responsive desktop user interface with system tray integration and status indicators.
+- **Natural-Language Conversation**: Multi-turn dialogue with streaming token delivery and provider flexibility.
+- **Voice I/O**: High-accuracy Speech-to-Text (STT) and low-latency Text-to-Speech (TTS) integration with local Windows SAPI fallback.
+- **Safe Tool Execution & PC Control**:
+  - `get_system_info`: Real-time CPU, RAM, disk, and Windows OS metrics.
+  - `open_application`: Safe launching of approved desktop applications (Chrome, Notepad, VS Code, Calc, Explorer) via strict whitelist without shell execution.
+  - `get_application_status`: Process inspection and active status checking.
+  - `search_files`: Bounded, read-only pattern search within user directories.
+  - `get_file_metadata`: Detailed file size, timestamps, and attributes.
+  - `read_file_text`: Bounded read-only text file viewer with binary detection and size limits.
+- **Security & Permissions**: Application-enforced security boundaries completely independent of LLM directives.
 
 ---
 
@@ -60,33 +65,15 @@ The assistant includes layered configuration, structured logging, decoupled conv
    ```powershell
    copy .env.example .env
    ```
-   Edit `.env` to configure your LLM, STT, and TTS settings:
-   ```env
-   LLM_PROVIDER=openai
-   LLM_MODEL=gpt-4o-mini
-   LLM_API_KEY=sk-...
 
-   # Voice Configuration (M2)
-   STT_PROVIDER=whisper
-   STT_API_KEY=sk-...
-
-   # TTS: 'sapi' for offline local Windows synthesis (no API key needed), or 'openai'
-   TTS_PROVIDER=sapi
-   ```
-
-6. **Run test suite**:
+6. **Run the complete test suite**:
    ```powershell
    pytest
    ```
 
-7. **Launch the interactive text assistant**:
+7. **Verify safe tools manually**:
    ```powershell
-   python scripts/run_assistant.py
-   ```
-
-8. **Test the voice interface (Microphone & Speaker)**:
-   ```powershell
-   python scripts/test_voice_assistant.py
+   python scripts/test_tools.py
    ```
 
 ---
@@ -97,98 +84,31 @@ The assistant includes layered configuration, structured logging, decoupled conv
 Personal AI assistant/
 ├── .env.example            # Sample configuration with documented variables
 ├── .gitignore              # Git ignore rules for Python, virtual environments, and secrets
-├── pyproject.toml          # PEP 621 packaging metadata, dependencies, and test tool configuration
+├── pyproject.toml          # Packaging metadata, dependencies, and test tool configuration
 ├── README.md               # Repository overview and quick start guide
 ├── docs/                   # Milestone and architectural documentation
 │   ├── architecture.md     # Clean architecture overview and system design
 │   ├── decisions.md        # Architecture Decision Records (ADRs)
 │   ├── project_status.md   # Milestone tracker and deliverables checklist
 │   └── testing.md          # Test hierarchy, test conventions, and execution guides
-├── scripts/                # Development and manual validation scripts
-│   ├── run_assistant.py    # Interactive terminal assistant REPL (M1)
-│   └── test_voice_assistant.py # Manual audio device and voice pipeline validation (M2)
+├── scripts/                # Manual verification utilities
+│   ├── run_assistant.py    # Interactive text assistant CLI (M1)
+│   ├── test_voice_assistant.py # Microphone & speaker verification (M2)
+│   └── test_tools.py       # Safe PC tools verification (M3)
 ├── src/                    # Application source code (src/ layout)
-│   ├── __init__.py
-│   ├── agent/              # Application and conversation orchestration
-│   │   ├── __init__.py
-│   │   ├── context/        # ConversationContext & history management
-│   │   │   ├── __init__.py
-│   │   │   └── conversation.py
-│   │   └── orchestrator/   # AgentOrchestrator application service
-│   │       ├── __init__.py
-│   │       └── orchestrator.py
-│   ├── config/             # Configuration and logging subsystem
-│   │   ├── __init__.py
-│   │   ├── logging.py      # Structlog-based structured logger setup
-│   │   └── settings.py     # Pydantic-settings typed configuration management
-│   ├── llm/                # LLM abstractions and integrations
-│   │   ├── __init__.py
-│   │   ├── interfaces/     # Protocols, domain exceptions, and data models
-│   │   │   ├── __init__.py
-│   │   │   ├── exceptions.py
-│   │   │   ├── models.py
-│   │   │   └── provider.py
-│   │   └── providers/      # Concrete provider implementations
-│   │       ├── __init__.py
-│   │       ├── factory.py
-│   │       └── openai_provider.py
-│   └── voice/              # Voice subsystem (M2)
-│       ├── __init__.py
-│       ├── audio/          # Hardware device management, capture & playback
-│       │   ├── __init__.py
-│       │   ├── device_manager.py
-│       │   ├── player.py
-│       │   └── recorder.py
-│       ├── interfaces/     # Voice models, exceptions, STT/TTS Protocols
-│       │   ├── __init__.py
-│       │   ├── exceptions.py
-│       │   ├── models.py
-│       │   ├── stt.py
-│       │   └── tts.py
-│       ├── service/        # VoiceAssistant adapter
-│       │   ├── __init__.py
-│       │   └── voice_assistant.py
-│       ├── stt/            # STT providers & factory
-│       │   ├── __init__.py
-│       │   ├── factory.py
-│       │   ├── mock_provider.py
-│       │   └── whisper_provider.py
-│       └── tts/            # TTS providers & factory
-│           ├── __init__.py
-│           ├── factory.py
-│           ├── mock_provider.py
-│           ├── openai_tts_provider.py
-│           └── sapi_tts_provider.py
-└── tests/                  # Test suite (148 passed, 1 skipped)
-    ├── __init__.py
-    ├── conftest.py
-    ├── integration/
-    │   ├── __init__.py
-    │   ├── test_assistant_e2e.py
-    │   └── test_voice_e2e.py
-    └── unit/
-        ├── __init__.py
-        ├── test_audio_device_manager.py
-        ├── test_audio_models.py
-        ├── test_audio_player.py
-        ├── test_audio_recorder.py
-        ├── test_config.py
-        ├── test_conversation_context.py
-        ├── test_llm_exceptions.py
-        ├── test_llm_interfaces.py
-        ├── test_logging.py
-        ├── test_openai_provider.py
-        ├── test_openai_tts_provider.py
-        ├── test_orchestrator.py
-        ├── test_provider_factory.py
-        ├── test_sapi_tts_provider.py
-        ├── test_stt_factory.py
-        ├── test_stt_interfaces.py
-        ├── test_tts_factory.py
-        ├── test_tts_interfaces.py
-        ├── test_voice_assistant.py
-        ├── test_voice_exceptions.py
-        └── test_whisper_provider.py
+│   ├── agent/              # Orchestrator and conversation context
+│   │   ├── context/        # ConversationContext with sliding window & tool history
+│   │   └── orchestrator/   # AgentOrchestrator coordinating LLM & Tool execution
+│   ├── config/             # Pydantic-settings & structlog logging
+│   ├── llm/                # LLMProvider protocol, OpenAI implementation & factory
+│   ├── tools/              # Tool execution, permissions, registry & Windows tools (M3)
+│   │   ├── interfaces/     # Tool protocol, BaseTool, ToolResult, ToolDefinition
+│   │   ├── permissions/    # PermissionManager, PermissionPolicy, PermissionTier
+│   │   ├── registry/       # ToolRegistry for discovery and schema export
+│   │   ├── executor/       # ToolExecutor with argument validation & timing
+│   │   └── windows/        # Safe Windows tools (system info, app launcher, files)
+│   └── voice/              # Audio capture, STT, TTS, and VoiceAssistant adapter (M2)
+└── tests/                  # Test suite (215 unit & integration tests)
 ```
 
 ---
