@@ -12,13 +12,30 @@ Tracking project milestones, progress, and deliverable verification for the Pers
 | **M1** | Basic AI Assistant (Conversation & Context) | ✅ Complete | 2026-10-05 |
 | **M2** | Voice Interface (Speech-to-Text & Text-to-Speech) | ✅ Complete | 2026-10-05 |
 | **M3** | Tool Execution & PC Control Foundation | ✅ Complete | 2026-10-05 |
-| **M4** | PC Automation & Windows OS Integration | ⬜ Not Started | Pending Approval |
+| **M4** | Controlled PC Actions & Windows Integration | ✅ Complete | 2026-10-05 |
 | **M5** | Knowledge & Retrieval-Augmented Generation (RAG) | ⬜ Not Started | Pending |
 | **M6** | Persistent Memory & Context Management | ⬜ Not Started | Pending |
 | **M7** | Screen Understanding & Multimodal Vision | ⬜ Not Started | Pending |
 | **M8** | Desktop GUI Application | ⬜ Not Started | Pending |
 | **M9** | Security Hardening & Permissions Sandbox | ⬜ Not Started | Pending |
 | **M10** | Production Packaging & Release Polish | ⬜ Not Started | Pending |
+
+---
+
+## M4 Deliverables Checklist (Controlled PC Actions & Windows Integration)
+
+All milestone deliverables for M4 have been completed and verified:
+
+- [x] **Safe URL Tool (`src/tools/windows/open_url.py`)**: `OpenUrlTool` (`open_url`) opening validated HTTP/HTTPS URLs in the default browser. Strict URL parsing blocks malicious pseudo-protocols (`file://`, `javascript:`, `cmd:`, `powershell:`).
+- [x] **Safe Folder Tool (`src/tools/windows/open_folder.py`)**: `OpenFolderTool` (`open_folder`) safely launching Windows File Explorer on canonicalized, whitelisted user folders (Downloads, Documents, Desktop, Pictures, Music, Videos, workspace). Blocks path traversal (`..`), root drives (`C:\`), Windows system roots (`C:\Windows`), and Program Files.
+- [x] **Media Control Tool (`src/tools/windows/media_control.py`)**: `MediaControlTool` (`control_media`) emitting native Windows virtual key codes (`VK_MEDIA_PLAY_PAUSE`, `VK_MEDIA_NEXT_TRACK`, `VK_MEDIA_PREV_TRACK`, `VK_MEDIA_STOP`) via `ctypes.windll.user32.keybd_event`. Zero shell execution.
+- [x] **Volume Control Tool (`src/tools/windows/volume_control.py`)**: `VolumeControlTool` (`manage_volume`) inspecting (`get`), muting (`mute`/`unmute`), and setting (`set`) Windows master output volume via the Windows Core Audio COM API (`pycaw`). Enforces action-aware permission tiers (`manage_volume:set` requires confirmation).
+- [x] **Controlled Screenshot Tool (`src/tools/windows/screenshot.py`)**: `ScreenshotTool` (`capture_screenshot`) capturing screens boundedly in memory via `mss`/`Pillow`. Returns structured metadata (dimensions, byte size, format, timestamp) with zero unwanted disk storage. Zero vision/LLM analysis in M4 (reserved for M7).
+- [x] **Active Window Tool (`src/tools/windows/active_window.py`)**: `ActiveWindowTool` (`get_active_window`) inspecting the foreground window title and process name via `user32.GetForegroundWindow` and `psutil.Process`.
+- [x] **Action-Aware Permissions (`src/tools/permissions/`)**: Enhanced `PermissionPolicy` and `PermissionManager` to evaluate permission tiers based on tool arguments (e.g., `manage_volume` action `set` is `CONFIRMATION_REQUIRED`, while `get` is `SAFE`).
+- [x] **Registry Expansion (`src/tools/windows/__init__.py`)**: `create_default_windows_registry()` registers all 12 system & controlled action tools.
+- [x] **Automated Testing**: 42 new unit tests across all 6 new tools + 5 new integration tests in `test_tools_orchestration_e2e.py`. Total test suite passes: 262 passed, 1 skipped, 0 failed.
+- [x] **Manual Verification**: Updated `scripts/test_tools.py` with demonstrations of M4 tools.
 
 ---
 

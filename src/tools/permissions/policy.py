@@ -44,13 +44,22 @@ class PermissionPolicy:
         self._tool_overrides: dict[str, PermissionTier] = tool_overrides or {}
         self._blocked_tools: set[str] = blocked_tools or set()
 
-    def get_tier(self, tool_name: str, reported_tier: str | None = None) -> PermissionTier:
+    def get_tier(
+        self,
+        tool_name: str,
+        reported_tier: str | None = None,
+        arguments: dict[str, Any] | None = None,
+    ) -> PermissionTier:
         """Resolve the effective permission tier for a given tool name."""
         if tool_name in self._blocked_tools:
             return PermissionTier.BLOCKED
 
         if tool_name in self._tool_overrides:
             return self._tool_overrides[tool_name]
+
+        # Action-specific security policy: setting system volume requires confirmation
+        if tool_name == "manage_volume" and arguments and arguments.get("action") == "set":
+            return PermissionTier.CONFIRMATION_REQUIRED
 
         if reported_tier:
             try:

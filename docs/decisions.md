@@ -348,5 +348,89 @@ We implement concrete safe Windows tools in `src/tools/windows/`:
 - **Positive**: Laptop operations are guaranteed safe, non-destructive, and resilient to command injection.
 - **Negative**: Tools cannot execute unsupported arbitrary software unless explicitly added to the approved whitelist.
 
+---
+
+## ADR-019: Safe URL Validation and Browser Navigation (`OpenUrlTool`)
+
+### Status
+Accepted
+
+### Context
+Allowing the assistant to navigate to web pages requires handling user-supplied and LLM-generated URLs. In Windows, invoking standard openers (e.g. `start <url>` or `rundll32 url.dll`) can execute local applications, scripts, or trigger arbitrary protocols (such as `file://C:/malicious.exe` or `javascript:...`).
+
+### Decision
+We implement `OpenUrlTool` with strict scheme validation:
+1. Parse every URL via `urllib.parse.urlparse`.
+2. Reject any URL lacking a valid host or containing schemes other than `http` and `https`.
+3. Disallow dangerous pseudo-protocols (`file:`, `javascript:`, `data:`, `vbscript:`, `cmd:`, `powershell:`).
+4. Launch using Python's standard `webbrowser.open(url, new=2)` to ensure browser dispatch without spawning raw command shells.
+
+### Consequences
+- **Positive**: Eliminates URL-based arbitrary code execution and local protocol abuse.
+- **Negative**: Local file browsing must use dedicated file tools rather than URL schemes.
+
+---
+
+## ADR-020: Canonicalized Folder Navigation with Sandbox Restrictions (`OpenFolderTool`)
+
+### Status
+Accepted
+
+### Context
+Opening local folders in File Explorer is a common assistant task ("Open my Downloads folder"). However, accepting unvalidated folder paths could allow directory traversal, exploration of sensitive OS internals (`C:\Windows\System32`), or unauthorized navigation across other users' profiles.
+
+### Decision
+We implement `OpenFolderTool` with canonical path resolution and sandbox verification:
+1. Canonicalize all incoming folder paths with `Path.resolve()`.
+2. Verify that the target path is contained within explicitly approved root directories: user profile subfolders (Downloads, Documents, Desktop, Pictures, Music, Videos) and the active assistant workspace.
+3. Explicitly reject root drive volumes (`C:\`), Windows system folders (`C:\Windows`, `C:\Program Files`), and paths containing traversal sequences (`..`).
+4. Launch File Explorer safely via `os.startfile()` without invoking shell interpreters.
+
+### Consequences
+- **Positive**: Strict sandbox boundaries prevent exploration of sensitive system files.
+- **Negative**: Users cannot request opening arbitrary system directories outside the approved user profile locations.
+
+---
+
+## ADR-021: Action-Aware Permission Evaluation for Audio Volume Management (`VolumeControlTool`)
+
+### Status
+Accepted
+
+### Context
+Querying audio metrics is safe and informative, but abruptly altering output volume to 100% can startle users or damage audio hardware. Treating all actions under a single permission tier would either overly restrict safe inspections or grant dangerous autonomy to volume modifications. Furthermore, volume changes must avoid invoking shell commands (e.g. nircmd).
+
+### Decision
+We implement:
+1. Native Windows Core Audio integration via the `pycaw` COM interface (`IAudioEndpointVolume`).
+2. Action-aware tier evaluation in `PermissionPolicy` and `PermissionManager`: `manage_volume` with action `"get"`, `"mute"`, or `"unmute"` evaluates as `SAFE`, whereas `action="set"` evaluates as `CONFIRMATION_REQUIRED`.
+3. Strict range validation clamping volume percentages between 0 and 100.
+
+### Consequences
+- **Positive**: Safe information retrieval without friction; dangerous or loud volume jumps require explicit confirmation. Zero shell dependencies.
+- **Negative**: `PermissionManager` requires action-aware rule evaluation rather than simple name-only lookups.
+
+---
+
+## ADR-022: In-Memory Bounded Screen Capture Without Vision Coupling (`ScreenshotTool`)
+
+### Status
+Accepted
+
+### Context
+Providing screen capture capability in M4 must not inadvertently trigger uncontrolled disk accumulation of image files or premature vision/multimodal LLM analysis, which is scheduled for M7.
+
+### Decision
+We implement `ScreenshotTool` with the following constraints:
+1. Screen frames are grabbed via `mss` (with `PIL.ImageGrab` fallback) and kept in memory as bytes.
+2. The tool returns structured capture metadata (dimensions, byte size, format, timestamp) to the agent context.
+3. Permanent disk persistence is disabled by default; if an explicit path is requested, path traversal is verified and blocked.
+4. Multimodal LLM analysis is explicitly deferred to M7.
+
+### Consequences
+- **Positive**: Lightweight, bounded resource consumption with no unprompted disk writes; maintains clear architectural boundaries between M4 (capture) and M7 (understanding).
+- **Negative**: The agent cannot "see" or describe the screenshot content until M7.
+
+
 
 

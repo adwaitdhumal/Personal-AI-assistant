@@ -1,32 +1,53 @@
 """Windows-specific safe tools."""
 
 from src.tools.registry.registry import ToolRegistry
+from src.tools.windows.active_window import ActiveWindowTool
 from src.tools.windows.app_launcher import AppLauncherTool
 from src.tools.windows.app_status import AppStatusTool
 from src.tools.windows.file_metadata import FileMetadataTool
 from src.tools.windows.file_read import FileReadTool
 from src.tools.windows.file_search import FileSearchTool
+from src.tools.windows.media_control import MediaControlTool
+from src.tools.windows.open_folder import OpenFolderTool
+from src.tools.windows.open_url import OpenUrlTool
+from src.tools.windows.screenshot import ScreenshotTool
 from src.tools.windows.system_info import SystemInfoTool
+from src.tools.windows.volume_control import VolumeControlTool
 
 
 def create_default_windows_registry() -> ToolRegistry:
     """Create and return a ToolRegistry pre-populated with default safe Windows tools."""
     registry = ToolRegistry()
+    # M3 Tools
     registry.register_tool(SystemInfoTool())
     registry.register_tool(AppLauncherTool())
     registry.register_tool(AppStatusTool())
     registry.register_tool(FileSearchTool())
     registry.register_tool(FileMetadataTool())
     registry.register_tool(FileReadTool())
+
+    # M4 Tools
+    registry.register_tool(OpenUrlTool())
+    registry.register_tool(OpenFolderTool())
+    registry.register_tool(MediaControlTool())
+    registry.register_tool(VolumeControlTool())
+    registry.register_tool(ScreenshotTool())
+    registry.register_tool(ActiveWindowTool())
     return registry
 
 
 __all__ = [
+    "ActiveWindowTool",
     "AppLauncherTool",
     "AppStatusTool",
     "FileMetadataTool",
     "FileReadTool",
     "FileSearchTool",
+    "MediaControlTool",
+    "OpenFolderTool",
+    "OpenUrlTool",
+    "ScreenshotTool",
     "SystemInfoTool",
+    "VolumeControlTool",
     "create_default_windows_registry",
 ]

@@ -15,7 +15,7 @@ The assistant architecture is governed by four primary design pillars:
 
 ---
 
-## Current Architecture (M0–M3)
+## Current Architecture (M0–M4)
 
 The architecture spans four foundational layers:
 
@@ -49,14 +49,21 @@ The architecture spans four foundational layers:
 |  - ToolRegistry (Registration, Discovery, Schema export)    |
 |  - PermissionManager & PermissionPolicy (SAFE/CONFIRM/BLOCK)|
 |  - ToolExecutor (Schema validation, Permission check, Timing|
-|  - Windows Tools: System Info, App Launcher, File Search/   |
-|    Metadata/Read, Process Status                            |
+|  - Windows Tools (M3 & M4):                                 |
+|    * System Info (`get_system_info`)                        |
+|    * App Launcher (`open_application`)                      |
+|    * App Status (`get_application_status`)                  |
+|    * File Operations (`search_files`, `get_file_metadata`,  |
+|      `read_file_text`)                                      |
+|    * Controlled Actions: `open_url`, `open_folder`,         |
+|      `control_media`, `manage_volume`, `capture_screenshot`,|
+|      `get_active_window`                                    |
 +-------------------------------------------------------------+
 ```
 
 ---
 
-## Tool Execution & Security Model (M3)
+## Tool Execution & Security Model (M3 & M4)
 
 The tool architecture implements a strict defense-in-depth model guaranteeing that the LLM cannot directly execute arbitrary commands:
 
@@ -87,6 +94,7 @@ The tool architecture implements a strict defense-in-depth model guaranteeing th
                                                       │
                                                       ▼
                                             [ Structured ToolResult ]
+                                            (In-memory, structured payload)
                                                       │
                                                       ▼
                                             [ Agent Context & LLM Synthesis ]
@@ -96,9 +104,9 @@ The tool architecture implements a strict defense-in-depth model guaranteeing th
 
 | Tier | Policy | Handled Tools |
 | :--- | :--- | :--- |
-| **SAFE** | Auto-execute without user interruption | System hardware metrics (`get_system_info`), Whitelisted application launch (`open_application`), Process status (`get_application_status`), Bounded file search (`search_files`), File metadata (`get_file_metadata`), Read-only text viewer (`read_file_text`). |
-| **CONFIRMATION_REQUIRED** | Requires explicit user consent before execution | Potentially modifying or high-impact operations (file creation, terminating tasks). |
-| **BLOCKED** | Unconditionally prohibited by policy | Arbitrary shell execution (`cmd.exe`, `powershell`), shell injection characters (`;`, `|`, `&&`, `$()`), path traversal (`..`), system hive access (`Windows\System32\config`), unapproved executables. |
+| **SAFE** | Auto-execute without user interruption | System metrics (`get_system_info`), Whitelisted app launch (`open_application`), Process status (`get_application_status`), Bounded file search (`search_files`), File metadata (`get_file_metadata`), Read-only text viewer (`read_file_text`), Safe URL navigation (`open_url`), Approved folder viewer (`open_folder`), Media playback (`control_media`), Audio volume inspect/mute (`manage_volume` action `get`/`mute`/`unmute`), In-memory screenshot (`capture_screenshot`), Foreground active window (`get_active_window`). |
+| **CONFIRMATION_REQUIRED** | Requires explicit user consent before execution | Setting audio volume level (`manage_volume` action `set`), potentially modifying or high-impact operations. |
+| **BLOCKED** | Unconditionally prohibited by policy | Arbitrary shell execution (`cmd.exe`, `powershell`), shell injection characters (`;`, `|`, `&&`, `$()`), path traversal (`..`), system hive access (`Windows\System32\config`), unapproved executables, dangerous URI protocols (`file://`, `javascript:`, `cmd:`). |
 
 ---
 
@@ -148,5 +156,7 @@ The tool architecture implements a strict defense-in-depth model guaranteeing th
 - **Environment Management**: `python-dotenv` (v1.0+)
 - **Structured Logging**: `structlog` (v24.1+)
 - **Audio Capture & Synthesis**: `sounddevice` (v0.5+), `numpy` (v1.26+), Windows SAPI
-- **OS & System Metrics**: `psutil` (v5.9+)
+- **OS & System Metrics**: `psutil` (v5.9+), `ctypes` (Win32 user32 APIs)
+- **Windows Core Audio**: `pycaw` (COM API volume management)
+- **Display Capture**: `mss` (v10.0+), `pillow` (v10.0+)
 - **Testing Framework**: `pytest` (v8.0+), `pytest-asyncio` (v0.23+)

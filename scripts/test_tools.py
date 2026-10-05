@@ -97,19 +97,49 @@ async def main() -> None:
         sdata = status_result.result_data
         print(f"  -> Explorer running: {sdata['is_running']} (Instance count: {sdata['process_count']})")
 
-    # Step 7: Application Launch (if specified or safe default demonstration)
+    # Step 7: Active Window (M4)
+    print("\n[6] Executing Tool: get_active_window")
+    win_result = await executor.execute("get_active_window", {})
+    if win_result.success:
+        wdata = win_result.result_data
+        print(f"  -> Foreground Window: \"{wdata.get('window_title')}\"")
+        print(f"  -> Process: {wdata.get('process_name')} (PID: {wdata.get('pid')})")
+    else:
+        print(f"  -> Failed: {win_result.error}")
+
+    # Step 8: Volume Information (M4 - Safe action 'get')
+    print("\n[7] Executing Tool: manage_volume (action: 'get')")
+    vol_result = await executor.execute("manage_volume", {"action": "get"})
+    if vol_result.success:
+        vdata = vol_result.result_data
+        print(f"  -> Master Volume: {vdata.get('volume_percent')}% (Muted: {vdata.get('is_muted')})")
+    else:
+        print(f"  -> Audio endpoint unavailable or failed: {vol_result.error}")
+
+    # Step 9: In-Memory Screenshot (M4)
+    print("\n[8] Executing Tool: capture_screenshot (in-memory)")
+    shot_result = await executor.execute("capture_screenshot", {"include_base64": False})
+    if shot_result.success:
+        sdata = shot_result.result_data
+        print(f"  -> Dimensions: {sdata.get('width')}x{sdata.get('height')}")
+        print(f"  -> Captured Size: {sdata.get('size_bytes')} bytes ({sdata.get('format')})")
+        print(f"  -> Memory only: {sdata.get('saved_to_disk') is None}")
+    else:
+        print(f"  -> Screenshot note: {shot_result.error}")
+
+    # Step 10: Application Launch (if specified)
     if args.launch:
-        print(f"\n[6] Executing Tool: open_application ('{args.launch}')")
+        print(f"\n[9] Executing Tool: open_application ('{args.launch}')")
         launch_result = await executor.execute("open_application", {"application": args.launch})
         if launch_result.success:
             print(f"  -> Successfully launched: PID={launch_result.result_data.get('pid')}")
         else:
             print(f"  -> Launch blocked or failed: {launch_result.error}")
     else:
-        print("\n[6] Application launch test skipped (pass '--launch notepad' to test live launching).")
+        print("\n[9] Application launch test skipped (pass '--launch notepad' to test live launching).")
 
     print("\n" + "=" * 65)
-    print(" Validation Complete: All tools executed safely under strict policy.")
+    print(" Validation Complete: All M3 & M4 tools executed safely under strict policy.")
     print("=" * 65)
 
 

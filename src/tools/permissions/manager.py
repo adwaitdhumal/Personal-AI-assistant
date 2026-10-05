@@ -51,8 +51,12 @@ class PermissionManager:
                 requires_confirmation=False,
             )
 
-        # Step 2: Determine tool permission tier
-        tier = self.policy.get_tier(tool.name, getattr(tool, "permission_tier", None))
+        # Step 2: Determine tool permission tier (incorporating argument-specific rules)
+        tier = self.policy.get_tier(
+            tool.name,
+            getattr(tool, "permission_tier", None),
+            arguments=arguments,
+        )
 
         # Step 3: Handle BLOCKED tier
         if tier == PermissionTier.BLOCKED:

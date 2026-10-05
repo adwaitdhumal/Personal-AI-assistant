@@ -48,11 +48,17 @@ tests/
 │   ├── test_app_status_tool.py      # AppStatusTool running process lookup tests (M3)
 │   ├── test_file_search_tool.py     # FileSearchTool bounded read-only search tests (M3)
 │   ├── test_file_metadata_tool.py   # FileMetadataTool attributes & timestamps tests (M3)
-│   └── test_file_read_tool.py       # FileReadTool bounded text viewer & binary check (M3)
+│   ├── test_file_read_tool.py       # FileReadTool bounded text viewer & binary check (M3)
+│   ├── test_open_url_tool.py        # OpenUrlTool strict URL validation tests (M4)
+│   ├── test_open_folder_tool.py     # OpenFolderTool canonicalized folder sandbox tests (M4)
+│   ├── test_media_control_tool.py   # MediaControlTool virtual keys & actions tests (M4)
+│   ├── test_volume_control_tool.py  # VolumeControlTool Core Audio COM API tests (M4)
+│   ├── test_screenshot_tool.py      # ScreenshotTool in-memory capture & metadata tests (M4)
+│   └── test_active_window_tool.py   # ActiveWindowTool foreground window inspection tests (M4)
 └── integration/                     # End-to-end integration tests
     ├── test_assistant_e2e.py        # Multi-turn text conversation e2e tests
     ├── test_voice_e2e.py            # STT -> Orchestrator -> TTS e2e tests
-    └── test_tools_orchestration_e2e.py # Native & JSON tool execution and voice e2e (M3)
+    └── test_tools_orchestration_e2e.py # Native & JSON tool execution and voice e2e (M3 & M4)
 ```
 
 ---
@@ -65,6 +71,7 @@ tests/
 | **M1** (Basic AI Assistant) | 90 | 1 | ✅ 90 passed, 1 skipped, 0 failed |
 | **M2** (Voice Interface) | 148 | 1 | ✅ 148 passed, 1 skipped, 0 failed |
 | **M3** (Tool Execution & PC Control) | 215 | 1 | ✅ 215 passed, 1 skipped, 0 failed |
+| **M4** (Controlled Actions & Windows) | 262 | 1 | ✅ 262 passed, 1 skipped, 0 failed |
 
 *(Note: The 1 skipped test is `tests/integration/test_assistant_e2e.py::test_live_openai_provider`, which conditionally executes only when a live `LLM_API_KEY` is present in the environment)*
 

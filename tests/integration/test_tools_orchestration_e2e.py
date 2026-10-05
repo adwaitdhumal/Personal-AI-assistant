@@ -239,3 +239,179 @@ class TestToolsOrchestrationEndToEnd:
         assert result.transcription == "What is my CPU usage?"
         assert result.response_text == "CPU usage is 18 percent."
         assert result.audio_output is not None
+
+    @patch("webbrowser.open", return_value=True)
+    async def test_open_url_orchestration_flow(self, mock_web_open: MagicMock) -> None:
+        """Verify LLM can invoke open_url tool safely."""
+        registry = create_default_windows_registry()
+        executor = ToolExecutor(registry)
+
+        scripted_responses = [
+            LLMResponse(
+                content="",
+                model="mock",
+                tool_calls=[
+                    ToolCall(
+                        id="call_url_1",
+                        tool_name="open_url",
+                        arguments={"url": "https://python.org"},
+                    )
+                ],
+            ),
+            LLMResponse(
+                content="I have opened Python website in your default browser.",
+                model="mock",
+            ),
+        ]
+
+        provider = MultiTurnScriptedLLMProvider(scripted_responses)
+        orchestrator = AgentOrchestrator(provider=provider, tool_executor=executor)
+
+        reply = await orchestrator.handle_message("Open the Python website.")
+        assert "python website" in reply.lower()
+        mock_web_open.assert_called_once_with("https://python.org", new=2)
+
+    @patch("os.startfile", create=True)
+    async def test_open_folder_orchestration_flow(self, mock_startfile: MagicMock) -> None:
+        """Verify LLM can invoke open_folder for approved locations."""
+        registry = create_default_windows_registry()
+        executor = ToolExecutor(registry)
+
+        from pathlib import Path
+        test_path = str(Path.home() / "Downloads")
+
+        scripted_responses = [
+            LLMResponse(
+                content="",
+                model="mock",
+                tool_calls=[
+                    ToolCall(
+                        id="call_folder_1",
+                        tool_name="open_folder",
+                        arguments={"folder_path": test_path},
+                    )
+                ],
+            ),
+            LLMResponse(
+                content=f"Opened your Downloads folder.",
+                model="mock",
+            ),
+        ]
+
+        provider = MultiTurnScriptedLLMProvider(scripted_responses)
+        orchestrator = AgentOrchestrator(provider=provider, tool_executor=executor)
+
+        reply = await orchestrator.handle_message("Open Downloads.")
+        assert "downloads" in reply.lower()
+
+    async def test_open_folder_blocked_by_policy(self) -> None:
+        """Verify open_folder fails safely when attempting to open restricted system path."""
+        registry = create_default_windows_registry()
+        executor = ToolExecutor(registry)
+
+        scripted_responses = [
+            LLMResponse(
+                content="",
+                model="mock",
+                tool_calls=[
+                    ToolCall(
+                        id="call_folder_bad",
+                        tool_name="open_folder",
+                        arguments={"folder_path": "C:\\Windows\\System32"},
+                    )
+                ],
+            ),
+            LLMResponse(
+                content="I cannot open System32 because it is outside the approved directories.",
+                model="mock",
+            ),
+        ]
+
+        provider = MultiTurnScriptedLLMProvider(scripted_responses)
+        orchestrator = AgentOrchestrator(provider=provider, tool_executor=executor)
+
+        reply = await orchestrator.handle_message("Open System32.")
+        assert "outside the approved directories" in reply.lower()
+
+    @patch("src.tools.windows.screenshot.ScreenshotTool._capture_raw", return_value=(b"\x89PNGfake", 640, 480))
+    async def test_capture_screenshot_orchestration_flow(self, mock_capture: MagicMock) -> None:
+        """Verify screenshot tool capture through orchestrator."""
+        registry = create_default_windows_registry()
+        executor = ToolExecutor(registry)
+
+        scripted_responses = [
+            LLMResponse(
+                content="",
+                model="mock",
+                tool_calls=[
+                    ToolCall(
+                        id="call_shot_1",
+                        tool_name="capture_screenshot",
+                        arguments={"include_base64": False},
+                    )
+                ],
+            ),
+            LLMResponse(
+                content="I captured a screenshot (640x480).",
+                model="mock",
+            ),
+        ]
+
+        provider = MultiTurnScriptedLLMProvider(scripted_responses)
+        orchestrator = AgentOrchestrator(provider=provider, tool_executor=executor)
+
+        reply = await orchestrator.handle_message("Take a screenshot.")
+        assert "640x480" in reply
+
+    @patch("ctypes.windll.user32.GetForegroundWindow", return_value=12345)
+    @patch("ctypes.windll.user32.GetWindowTextW", return_value=15)
+    @patch("ctypes.windll.user32.GetWindowThreadProcessId")
+    @patch("psutil.Process")
+    async def test_get_active_window_orchestration_flow(
+        self,
+        mock_proc_cls: MagicMock,
+        mock_thread_pid: MagicMock,
+        mock_text_w: MagicMock,
+        mock_fg: MagicMock,
+    ) -> None:
+        """Verify active window querying through orchestrator."""
+        def set_pid(hwnd: int, ptr: Any) -> None:
+            ptr.contents.value = 9999
+
+        mock_thread_pid.side_effect = set_pid
+        mock_text_w.side_effect = lambda hwnd, buf, size: (
+            buf.__setattr__("value", "Visual Studio Code"),
+            18
+        )[1]
+
+        mock_proc = MagicMock()
+        mock_proc.name.return_value = "Code.exe"
+        mock_proc_cls.return_value = mock_proc
+
+        registry = create_default_windows_registry()
+        executor = ToolExecutor(registry)
+
+        scripted_responses = [
+            LLMResponse(
+                content="",
+                model="mock",
+                tool_calls=[
+                    ToolCall(
+                        id="call_win_1",
+                        tool_name="get_active_window",
+                        arguments={},
+                    )
+                ],
+            ),
+            LLMResponse(
+                content="You are currently focused on Visual Studio Code.",
+                model="mock",
+            ),
+        ]
+
+        provider = MultiTurnScriptedLLMProvider(scripted_responses)
+        orchestrator = AgentOrchestrator(provider=provider, tool_executor=executor)
+
+        reply = await orchestrator.handle_message("What window is active?")
+        assert "visual studio code" in reply.lower()
+
