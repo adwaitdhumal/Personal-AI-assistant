@@ -183,6 +183,11 @@ class MemorySettings(BaseSettings):
     max_context_memories: int = Field(default=5, ge=1, le=20)
     auto_inject: bool = True
 
+    def get_resolved_database_path(self) -> str:
+        """Return the resolved database path (redirected to AppData if frozen/production)."""
+        from src.utils.paths import resolve_database_path
+        return str(resolve_database_path(self.database_path))
+
 
 class PlanningSettings(BaseSettings):
     """Planning and multi-step execution configuration (M9)."""

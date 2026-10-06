@@ -77,6 +77,19 @@ class DesktopApp:
 
     def initialize_services(self) -> None:
         """Initialize missing default services if not explicitly injected."""
+        import sys
+
+        # 1. Memory Service
+        if not self.memory_service and self.settings.memory.enabled:
+            try:
+                from src.memory.repository import SQLiteMemoryRepository
+                from src.memory.service import MemoryService
+                repo = SQLiteMemoryRepository(db_path=self.settings.memory.get_resolved_database_path())
+                self.memory_service = MemoryService(repository=repo, settings=self.settings.memory)
+            except Exception as exc:
+                logger.warning("memory_service_init_failed", error=str(exc))
+
+        # 2. Orchestrator & Planning
         if not self.orchestrator:
             from src.llm.factory import create_llm_provider
             provider = create_llm_provider(self.settings.llm)
@@ -91,6 +104,86 @@ class DesktopApp:
                 tool_executor=executor,
                 memory_service=self.memory_service,
                 planner=self.planner,
+            )
+
+        # 3. Voice Assistant (optional hardware capability)
+        if not self.voice_assistant and self.orchestrator:
+            self._initialize_default_voice_assistant()
+
+        # 4. Ambient Activation Overlay
+        if not self.activation_controller:
+            from src.ui.activation_overlay import AmbientActivationOverlay
+            from src.ui.controller import ActivationUIController
+            from src.ui.models import OverlayConfig
+            overlay = AmbientActivationOverlay(config=OverlayConfig(headless=self._headless))
+            self.activation_controller = ActivationUIController(overlay=overlay)
+
+    def _initialize_default_voice_assistant(self) -> None:
+        """Initialize voice assistant, STT, TTS, and wake detector safely."""
+        import sys
+        try:
+            from src.voice.audio.player import AudioPlayer
+            from src.voice.audio.recorder import AudioRecorder
+            from src.voice.service.state_machine import VoiceStateMachine
+            from src.voice.service.voice_assistant import VoiceAssistant
+            from src.voice.stt.factory import create_stt_provider
+            from src.voice.tts.factory import create_tts_provider
+            from src.voice.wake.detectors.factory import create_wake_word_detector
+
+            tts = create_tts_provider(self.settings.tts)
+            stt = create_stt_provider(self.settings.stt)
+            recorder = AudioRecorder(
+                sample_rate=self.settings.audio.sample_rate,
+                channels=self.settings.audio.channels,
+                device_index=self.settings.audio.input_device,
+            )
+            player = AudioPlayer(
+                sample_rate=self.settings.audio.sample_rate,
+                channels=self.settings.audio.channels,
+                device_index=self.settings.audio.output_device,
+            )
+
+            wake_detector = None
+            if self.settings.wake_word.enabled:
+                is_prod_or_frozen = self.settings.is_production or getattr(sys, "frozen", False)
+                if is_prod_or_frozen and self.settings.wake_word.detector.lower() == "mock":
+                    logger.warning(
+                        "wake_word_mock_forbidden_in_production",
+                        message="Mock wake-word detector is disabled in production. Manual activation remains available.",
+                    )
+                else:
+                    try:
+                        wake_detector = create_wake_word_detector(
+                            self.settings.wake_word,
+                            forbid_mock=is_prod_or_frozen,
+                        )
+                    except Exception as exc:
+                        logger.warning(
+                            "wake_word_detector_unavailable",
+                            error=str(exc),
+                            message="Wake-word detector unavailable; hands-free wake word disabled. Manual mic activation remains available.",
+                        )
+                        wake_detector = None
+
+            sm = VoiceStateMachine()
+            self.voice_assistant = VoiceAssistant(
+                orchestrator=self.orchestrator,
+                stt=stt,
+                tts=tts,
+                recorder=recorder,
+                player=player,
+                wake_detector=wake_detector,
+                state_machine=sm,
+                activation_cooldown=self.settings.wake_word.cooldown_seconds,
+                prompt_on_activation=self.settings.wake_word.prompt_on_activation,
+                activation_prompt_text=self.settings.wake_word.activation_prompt_text,
+            )
+            logger.info("voice_assistant_initialized", wake_detector_active=wake_detector is not None)
+        except Exception as exc:
+            logger.info(
+                "voice_assistant_init_skipped",
+                reason=str(exc),
+                message="Voice subsystem not fully available; continuing in text-only mode.",
             )
 
     def start(self) -> None:

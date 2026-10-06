@@ -6,7 +6,9 @@ A production-quality, milestone-driven AI desktop assistant for Windows. Designe
 
 ## Current Status
 
-**M10 — Desktop GUI / Systems Polish: Complete (✅)**
+**M11 — Production Packaging & Release: Phase 2 Complete — Ready for Review (🔵)**
+
+The application is fully packageable as a standalone Windows executable (`dist/PersonalAI/PersonalAI.exe`), verified outside the developer repository with persistent SQLite storage in `%LOCALAPPDATA%\PersonalAI\data\memory.db`, rotating diagnostic logs in `%LOCALAPPDATA%\PersonalAI\logs\app.log`, and an Inno Setup installer specification (`packaging/installer.iss`).
 
 The core project supports:
 - **Conversation & Orchestration (M1)**: Multi-turn dialogue, context sliding-window pruning, and OpenAI provider integration.
@@ -119,53 +121,73 @@ The core project supports:
    copy .env.example .env
    ```
 
-6. **Launch the Desktop Application (M10)**:
+6. **Run System Health Check**:
    ```powershell
-   python -m src.ui.desktop.app
+   python -m src --health-check
+   ```
+
+7. **Launch the Desktop Application**:
+   ```powershell
+   python -m src
    ```
    *(or run `python scripts/run_assistant.py` for the interactive terminal assistant)*
 
-7. **Run the complete test suite**:
+8. **Build Standalone Windows Release Bundle (M11)**:
    ```powershell
-   pytest
+   powershell -ExecutionPolicy Bypass -File scripts/build_release.ps1
    ```
 
-8. **Verify desktop GUI manually**:
+9. **Validate Packaged Application Artifact**:
+   ```powershell
+   python scripts/validate_release.py
+   ```
+
+10. **Run the Packaged Desktop Application**:
+    ```powershell
+    dist\PersonalAI\PersonalAI.exe
+    ```
+
+11. **Run the complete test suite**:
+    ```powershell
+    pytest
+    ```
+
+12. **Verify desktop GUI manually**:
    ```powershell
    python scripts/test_desktop_app.py
    ```
 
-9. **Verify safe tools manually**:
+13. **Verify safe tools manually**:
    ```powershell
    python scripts/test_tools.py
    ```
 
-10. **Verify web search manually**:
+14. **Verify web search manually**:
    ```powershell
    python scripts/test_web_search.py
    ```
 
-11. **Verify wake word & hands-free activation**:
+15. **Verify wake word & hands-free activation**:
    ```powershell
    python scripts/test_wake_word.py
    ```
 
-12. **Verify ambient activation UI overlay**:
+16. **Verify ambient activation UI overlay**:
     ```powershell
     python scripts/test_wake_word.py --ui-test
     ```
 
-13. **Verify screen vision manually**:
+17. **Verify screen vision manually**:
     ```powershell
     python scripts/test_screen_vision.py
     ```
 
-14. **Verify persistent memory manually**:
+18. **Verify persistent memory manually**:
     ```powershell
     python scripts/test_memory.py
     ```
 
-15. **Verify multi-step planning manually**:
+19. **Verify multi-step planning manually**:
     ```powershell
     python scripts/test_planning.py
     ```

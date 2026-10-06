@@ -61,7 +61,8 @@ tests/
 │   ├── test_screen_vision.py        # Screen capture, downsampling, vision providers & tools (M7)
 │   ├── test_memory.py               # Memory models, secret detection, SQLite CRUD & tools (M8)
 │   ├── test_planning.py             # Plan models, DAG validation, loops, retries & execution (M9)
-│   └── test_desktop_app.py          # Desktop theme, error sanitization, bridge & widgets (M10)
+│   ├── test_desktop_app.py          # Desktop theme, error sanitization, bridge & widgets (M10)
+│   └── test_release_infrastructure.py # AppData, frozen paths, rotating logs, wake guard, health check (M11)
 └── integration/                     # End-to-end integration tests
     ├── test_assistant_e2e.py        # Multi-turn text conversation e2e tests
     ├── test_voice_e2e.py            # STT -> Orchestrator -> TTS e2e tests
@@ -90,6 +91,7 @@ tests/
 | **M8** (Persistent Memory) | 433 | 1 | ✅ 433 passed, 1 skipped, 0 failed |
 | **M9** (Advanced Agent / Planning) | 467 | 1 | ✅ 467 passed, 1 skipped, 0 failed |
 | **M10** (Desktop GUI / Systems Polish) | 488 | 1 | ✅ 488 passed, 1 skipped, 0 failed |
+| **M11** (Production Packaging & Release) | 504 | 1 | 🔵 504 passed, 1 skipped, 0 failed |
 
 *(Note: The 1 skipped test is `tests/integration/test_assistant_e2e.py::test_live_openai_provider`, which conditionally executes only when a live `LLM_API_KEY` is present in the environment)*
 

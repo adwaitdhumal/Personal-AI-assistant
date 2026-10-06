@@ -48,7 +48,22 @@ def create_wake_word_detector(
         enabled=settings.enabled,
     )
 
+    forbid_mock = kwargs.get("forbid_mock", False)
+    if not forbid_mock:
+        try:
+            app_settings = get_settings()
+            if app_settings.is_production and not kwargs.get("allow_mock", False):
+                forbid_mock = True
+        except Exception:
+            pass
+
     if detector_type == "mock":
+        if forbid_mock:
+            from src.voice.wake.interfaces.exceptions import WakeWordConfigError
+            raise WakeWordConfigError(
+                "Mock wake-word detector is not permitted in production environments."
+            )
+
         detect_after_n_chunks = kwargs.get("detect_after_n_chunks", 1)
         simulated_confidence = kwargs.get("simulated_confidence", 0.95)
         simulated_remaining_audio = kwargs.get("simulated_remaining_audio", None)

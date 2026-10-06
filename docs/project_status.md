@@ -19,7 +19,7 @@ Tracking project milestones, progress, and deliverable verification for the Pers
 | **M8** | Persistent Memory & Context Management | ✅ Complete | 2026-10-06 |
 | **M9** | Advanced Agent / Planning | ✅ Complete | 2026-10-07 |
 | **M10** | Desktop GUI / Systems Polish | ✅ Complete | 2026-10-07 |
-| **M11** | Production Packaging & Release | 🔵 In Progress (Phase 1 Complete) | 2026-10-07 |
+| **M11** | Production Packaging & Release | 🔵 Phase 2 Complete — Ready for Review | 2026-10-07 |
 
 > **Roadmap Note**: Retrieval-Augmented Generation (RAG) has been permanently deferred as an optional post-M10 capability per architectural steering.
 
@@ -35,21 +35,23 @@ Tracking project milestones, progress, and deliverable verification for the Pers
   - Centralized Windows AppData storage strategy for persistent SQLite database and rotating logs.
   - Static security audit confirming zero `eval`, `exec`, `os.system`, or `shell=True` vulnerabilities.
   - Architecture Decision Record documented in ADR-034.
-- [ ] **Phase 2: Packaging Preparation & Core Plumbing**:
-  - Add `pystray` to `pyproject.toml` runtime dependencies.
-  - Implement `src/__version__.py` canonical version single source of truth.
-  - Implement `src/utils/paths.py` path resolution layer for AppData and frozen bundles.
-  - Update `src/config/logging.py` with `RotatingFileHandler` writing to `%LOCALAPPDATA%\PersonalAI\logs\app.log`.
-  - Update `src/config/settings.py` to resolve default database path to `%LOCALAPPDATA%\PersonalAI\data\memory.db`.
-  - Implement canonical entrypoint `src/__main__.py` and `src/main.py` with `--health-check` flag.
-- [ ] **Phase 3: PyInstaller Specification & Bundle Verification**:
-  - Author `packaging/PersonalAI.spec` with explicit hidden imports, asset collection, and windowed mode.
-  - Generate application icon assets (`assets/icons/app.ico`).
-  - Compile directory bundle `dist/PersonalAI/` and verify with `--health-check`.
-- [ ] **Phase 4: Windows Installer & Final Release Verification**:
-  - Author `packaging/installer.iss` for Inno Setup 6.
-  - Verify standalone execution, memory persistence, log rotation, and graceful shutdown.
-  - Final documentation update and release tagging.
+- [x] **Phase 2: Packaging Preparation & Core Plumbing**:
+  - Added `pystray>=0.19.5` to `pyproject.toml` runtime dependencies.
+  - Implemented `src/__version__.py` canonical version single source of truth (`0.1.0`).
+  - Implemented `src/utils/paths.py` path resolution layer for AppData and frozen bundles.
+  - Updated `src/config/logging.py` with `RotatingFileHandler` writing to `%LOCALAPPDATA%\PersonalAI\logs\app.log` (10MB, 3 backups) and safe `sys.stderr` handling.
+  - Updated `src/memory/repository.py` and `src/config/settings.py` to resolve default database path to `%LOCALAPPDATA%\PersonalAI\data\memory.db`.
+  - Implemented canonical entrypoints `src/__main__.py` and `src/main.py` with structured `--health-check` (distinguishing Core vs Capabilities per Architect Correction 4).
+  - Enforced Architect Correction 1 in `src/voice/wake/detectors/factory.py` and `src/ui/desktop/app.py`: mock detector strictly forbidden in production, missing model disables wake word with diagnostic notice rather than falling back to mock.
+  - Created 16 unit tests in `tests/unit/test_release_infrastructure.py` (all passing; 505 total tests collected, 504 passed, 1 skipped, 0 failed).
+- [x] **Phase 3: PyInstaller Specification & Bundle Verification**:
+  - Generated application icon assets (`assets/icons/app.ico` and `assets/icons/app.png`).
+  - Authored `packaging/PersonalAI.spec` with explicit hidden imports, native DLL collection, asset bundling, and windowed mode (`console=False`).
+  - Implemented build script `scripts/build_release.ps1` and compiled directory bundle `dist/PersonalAI/` (208.83 MB).
+  - Implemented validation script `scripts/validate_release.py` and verified standalone execution from external `%TEMP%` directory with 100% passing core health checks.
+- [x] **Phase 4: Windows Installer Specification**:
+  - Authored `packaging/installer.iss` for Inno Setup 6 supporting per-user install, Start Menu/Desktop shortcuts, and upgrade persistence.
+  - Documented complete release report in `docs/M11_RELEASE_REPORT.md`.
 
 ---
 

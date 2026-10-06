@@ -24,8 +24,16 @@ logger = get_logger("memory.repository")
 class SQLiteMemoryRepository:
     """Thread-safe SQLite storage implementation for Memory objects."""
 
-    def __init__(self, db_path: str | Path = "data/memory.db") -> None:
-        self.db_path = str(db_path)
+    def __init__(self, db_path: str | Path | None = "data/memory.db") -> None:
+        if db_path is None:
+            from src.utils.paths import get_default_database_path
+            self.db_path = str(get_default_database_path())
+        elif str(db_path) == ":memory:":
+            self.db_path = ":memory:"
+        else:
+            from src.utils.paths import resolve_database_path
+            self.db_path = str(resolve_database_path(db_path))
+
         self._lock = threading.Lock()
         self._is_memory_db = self.db_path == ":memory:"
 
