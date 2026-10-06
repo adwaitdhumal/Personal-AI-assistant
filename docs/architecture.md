@@ -334,6 +334,69 @@ User Request ("Remember that my preferred name is Adwait")
 
 ---
 
+## Multi-Step Planning and Execution Architecture (M9)
+
+M9 introduces a bounded, permission-aware planning subsystem that decomposes complex user objectives into structured, multi-step execution plans using existing registered tools.
+
+### Architectural Principles & Guardrails
+1. **Autonomy of Sequence, Not Authority**: The planner generates sequences of actions, but every tool call strictly routes through the existing security pipeline: `Plan -> PlanValidator -> ToolExecutor -> PermissionManager -> Tool`.
+2. **Zero Unrestricted Autonomy**: Never allows arbitrary Python execution, shell commands, PowerShell, or unrestricted internet access.
+3. **Deterministic Boundary Limits**:
+   - `MAX_PLAN_STEPS = 10`: Maximum steps per plan.
+   - `MAX_TOOL_CALLS = 15`: Hard cumulative ceiling per plan execution (prevents runaway execution).
+   - `MAX_RETRIES = 1`: At most one retry for transient errors.
+   - `MAX_REPLANS = 2`: Maximum replanning iterations.
+   - `TIMEOUT_SECONDS = 120.0`: Wall-clock execution timeout.
+
+### Planning Control Flow & Execution Pipeline
+
+```text
+User Request ("Find my recent PDF files and check system status")
+          ↓
+  AgentOrchestrator
+          ↓
+   Planner.create_plan(objective, tools)
+          ↓
+   LLM Provider (Generates JSON Plan Schema)
+          ↓
+   PlanValidator (Static Validation)
+    ├── Step Count Check (<= 10)
+    ├── Duplicate ID Check
+    ├── Unknown Tool Check (Must be registered)
+    ├── Prohibited Tool Check (BLOCKED tools rejected)
+    └── Cycle Detection (3-Color DFS on Step Dependencies)
+          ↓ (Validation Result: Valid)
+   PlanExecutor.execute(plan, context)
+          ↓
+   Topological Step Execution Loop
+    ├── Check Cancellation / Timeout
+    ├── Check Cumulative Call Limits (<= 15)
+    ├── Check Step Dependencies (All must be COMPLETED)
+    ├── Resolve Dynamic Arguments ($step_1.result_data.field)
+    ├── Permission Confirmation Gating (on_confirmation)
+    │    ├── Denied ──► Step FAILED, Dependent Steps SKIPPED
+    │    └── Approved
+    │         ↓
+    ├── ToolExecutor.execute_tool(call)
+    │    ├── Transient Error ──► Retry (max 1)
+    │    └── Success ──► Step COMPLETED
+    └── All Steps Done ──► Synthesize Final Natural-Language Answer
+```
+
+### Dependency Resolution (DAG)
+The planning subsystem models step dependencies as a Directed Acyclic Graph (DAG):
+- **Cycle Detection**: `PlanValidator` uses a three-color depth-first search (`WHITE`, `GRAY`, `BLACK`) to detect cycles (`DependencyCycleError`). Any cycle causes static rejection before execution.
+- **Topological Execution**: Steps execute as soon as all prerequisite dependencies transition to `COMPLETED`.
+- **Dynamic Argument Interpolation**: Dependent steps reference prior step outputs using template syntax (`$step_1.result`, `$step_1.result_data.key`). The executor resolves templates into concrete values at runtime.
+- **Cascade Skipping**: If a prerequisite step fails, cancels, or is denied confirmation, all downstream dependent steps transition to `SKIPPED`.
+
+### Human-in-the-Loop Confirmation Gating
+- Tools designated as `CONFIRMATION_REQUIRED` (e.g. `remember`, `delete_memory`, `screen_vision`, `manage_volume:set`) cannot be executed silently.
+- When encountered in a plan, the executor pauses and invokes the `on_confirmation` callback with the plan objective, step description, tool name, and resolved arguments.
+- If denied, the step transitions to `FAILED` with `ConfirmationDeniedError`, and dependent steps are skipped.
+
+---
+
 ## Technology Stack
 
 - **Language Runtime**: Python 3.11+

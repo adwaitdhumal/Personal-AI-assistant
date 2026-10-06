@@ -707,3 +707,46 @@ We implement a strictly bounded, typed, privacy-first Persistent Memory subsyste
 ### Consequences
 - **Positive**: Durable long-term memory surviving application restarts; robust protection against prompt injection and secret leakage; clean human-in-the-loop permission model; zero external database or heavy AI dependencies.
 - **Negative**: Keyword and token-based search does not perform semantic synonym matching (e.g., searching for "automobile" might not match "car" unless explicitly tagged).
+
+---
+
+## ADR-032: Bounded Multi-Step Planning and Execution Architecture (M9)
+
+### Status
+Accepted
+
+### Context
+Users require the assistant to perform compound tasks that require chaining multiple existing tools in sequence (e.g., "Find my recent PDF files and inspect system info", "Search the web for news and remember the summary").
+Introducing planning capabilities into an AI desktop assistant poses critical safety, reliability, and security risks:
+1. **Unrestricted Autonomy / Agentic Drift**: Autonomous agents left unbounded can execute dangerous actions, generate arbitrary shell commands, or trigger unauthorized mutations.
+2. **Infinite Loops & Runaway Costs**: A faulty planner can enter self-referential execution loops or spam external tool invocations endlessly without terminating.
+3. **Circular Dependencies**: Generating multi-step execution plans with circular dependencies between steps (`step_1 -> step_2 -> step_1`) causes deadlocks or hangs.
+4. **Security Boundary Bypasses**: The planner must not become a backdoor to bypass existing permission tiers or execute unvetted tools without human confirmation.
+
+### Decision
+We implement a strictly bounded, permission-aware planning subsystem:
+1. **Autonomy of Sequence, Not Authority**:
+   - The planner possesses autonomy of sequence, never autonomy of authority.
+   - All tool executions strictly route through `Plan -> PlanValidator -> ToolExecutor -> PermissionManager -> Tool`.
+   - Blocked tools are statically rejected; confirmation-required tools enforce human approval before invocation.
+2. **Rigorous Static Validation & DAG Verification (`PlanValidator`)**:
+   - Pre-execution validation verifies unique step IDs, maximum step counts (<= 10), and known registered tools.
+   - 3-color depth-first search (`WHITE`, `GRAY`, `BLACK`) cycle detection statically catches circular dependencies (`DependencyCycleError`) prior to executing any steps.
+3. **Hard Bound Guardrails & Loop Protection**:
+   - `MAX_PLAN_STEPS = 10`
+   - `MAX_TOOL_CALLS = 15` (Hard cumulative tool execution ceiling across all retries/steps)
+   - `MAX_RETRIES = 1` (Only for transient tool errors)
+   - `MAX_REPLANS = 2`
+   - `TIMEOUT_SECONDS = 120.0` (Wall-clock timeout)
+4. **Topological Execution with Dynamic Argument Resolution (`PlanExecutor`)**:
+   - Steps execute as their dependencies reach `COMPLETED`.
+   - Dynamic template references (`$step_1.result`, `$step_1.result_data.field`) resolve safely at runtime.
+   - If a prerequisite step fails or is denied confirmation, downstream dependent steps transition to `SKIPPED`.
+5. **Explicit Cancellation Support**:
+   - Cooperative cancellation via `asyncio.Event` immediately halts in-flight plans and marks remaining steps `CANCELLED`.
+6. **No Unrestricted Capabilities**:
+   - Zero arbitrary Python execution, bash/PowerShell scripts, multi-agent swarms, or autonomous desktop clicking/typing.
+
+### Consequences
+- **Positive**: Enables multi-step reasoning and tool chaining with deterministic guardrails; prevents infinite loops and circular deadlocks; guarantees human approval for sensitive actions; zero architectural drift.
+- **Negative**: Dynamic arguments depend on previous steps producing predictable JSON schemas or text formats; replanning is bounded to 2 attempts, meaning ill-posed objectives will cleanly fail rather than indefinitely searching for solutions.

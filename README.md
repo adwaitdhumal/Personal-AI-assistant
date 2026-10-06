@@ -6,7 +6,7 @@ A production-quality, milestone-driven AI desktop assistant for Windows. Designe
 
 ## Current Status
 
-**M8 — Persistent Memory: Complete (✅)**
+**M9 — Advanced Agent / Planning: Complete (✅)**
 
 The core project supports:
 - **Conversation & Orchestration (M1)**: Multi-turn dialogue, context sliding-window pruning, and OpenAI provider integration.
@@ -17,12 +17,18 @@ The core project supports:
 - **Wake Word & Hands-Free Activation (M6)**: Local ONNX-based wake word engine (`WakeWordDetector`), privacy-first passive frame processing, explicit `VoiceStateMachine`, one-shot utterance support ("Hey Addy, open Chrome"), self-activation prevention with post-speech cooldown timer, and full preservation of the ToolRegistry / PermissionManager / ToolExecutor security boundary.
 - **Screen Vision & Understanding (M7)**: On-demand screen understanding (`screen_vision`), volatile in-memory processing, automated aspect-ratio preserving downsampling (max 1920x1080), multimodal analysis (`OpenAIVisionProvider` GPT-4o with structured JSON schema outputs, `MockVisionProvider`), strict human-in-the-loop permission policy (`CONFIRMATION_REQUIRED`), and zero continuous background surveillance.
 - **Persistent Memory & Context Management (M8)**: Durable user preferences and facts stored in local SQLite (WAL mode), explicit creation boundary, secret detection filter rejecting credentials/passwords/API keys, `<user_memory>` context isolation defending against prompt injection, and confirmation-gated write/delete operations.
+- **Advanced Agent / Multi-Step Planning (M9)**: Bounded, permission-aware multi-step planning and execution layer (`Planner`, `PlanValidator`, `PlanExecutor`), Directed Acyclic Graph (DAG) dependency resolution, topological execution with dynamic argument interpolation (`$step_1.result_data.field`), human confirmation gating for sensitive actions, 3-color DFS cycle detection, loop protection (max 15 tool calls), transient retry policies, and cooperative cancellation.
 
 ---
 
 ## Features Implemented
 
 - **Natural-Language Conversation**: Multi-turn dialogue with streaming token delivery and provider flexibility.
+- **Advanced Agent / Multi-Step Planning (M9)**:
+  - `Planner`: Decomposes compound objectives into structured JSON execution plans with topological step dependencies.
+  - `PlanValidator`: Static validation with 3-color DFS cycle detection (`DependencyCycleError`), step limits (<= 10), duplicate ID checks, and unvetted tool protection.
+  - `PlanExecutor`: Dependency-aware topological step executor, dynamic argument interpolation (`$step_1.result_data.field`), human confirmation gating (`CONFIRMATION_REQUIRED`), cascade skipping, loop protection (max 15 tool calls), transient retry policies, and cooperative cancellation (`asyncio.Event`).
+  - `AgentOrchestrator.plan_and_execute()`: Multi-step planning coordination with final natural-language response synthesis.
 - **Persistent Memory & Personalization (M8)**:
   - `remember`: Explicit creation and updating of long-term memories with confirmation gating (`CONFIRMATION_REQUIRED`).
   - `search_memory`: Keyword and category-scored memory lookup (`SAFE`).
@@ -136,6 +142,11 @@ The core project supports:
     python scripts/test_memory.py
     ```
 
+13. **Verify multi-step planning manually**:
+    ```powershell
+    python scripts/test_planning.py
+    ```
+
 ---
 
 ## Project Structure
@@ -160,14 +171,16 @@ Personal AI assistant/
 │   ├── test_web_search.py  # Web intelligence verification (M5)
 │   ├── test_wake_word.py   # Hands-free, wake-word & ambient UI verification (M6, M6.1, M6.2)
 │   ├── test_screen_vision.py # Screen vision verification (M7)
-│   └── test_memory.py      # Persistent memory verification (M8)
+│   ├── test_memory.py      # Persistent memory verification (M8)
+│   └── test_planning.py    # Multi-step planning verification (M9)
 ├── src/                    # Application source code (src/ layout)
 │   ├── agent/              # Orchestrator and conversation context
 │   │   ├── context/        # ConversationContext with sliding window & tool history
-│   │   └── orchestrator/   # AgentOrchestrator coordinating LLM, Memory & Tool execution
+│   │   └── orchestrator/   # AgentOrchestrator coordinating LLM, Memory, Planning & Tools
 │   ├── config/             # Pydantic-settings & structlog logging
 │   ├── llm/                # LLMProvider protocol, OpenAI implementation & factory
 │   ├── memory/             # Persistent memory models, SQLite repo, secret detector, service (M8)
+│   ├── planning/           # Multi-step planner, validator, executor, models & protocols (M9)
 │   ├── search/             # Web search abstraction & providers (M5)
 │   ├── tools/              # Tool execution, permissions, registry & tools (M3–M5, M7, M8)
 │   │   ├── executor/       # ToolExecutor with argument validation & timing
@@ -181,7 +194,7 @@ Personal AI assistant/
 │   ├── ui/                 # Ambient activation UI overlay (M6.2)
 │   ├── vision/             # Screen capture, downsampling, vision providers & service (M7)
 │   └── voice/              # Audio capture, STT, TTS, state machine & wake word (M2, M6)
-└── tests/                  # Test suite (433 passed, 1 skipped, 0 failed)
+└── tests/                  # Test suite (467 passed, 1 skipped, 0 failed)
 ```
 
 ---

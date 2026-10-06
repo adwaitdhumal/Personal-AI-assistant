@@ -184,6 +184,22 @@ class MemorySettings(BaseSettings):
     auto_inject: bool = True
 
 
+class PlanningSettings(BaseSettings):
+    """Planning and multi-step execution configuration (M9)."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="PLANNING_",
+        frozen=True,
+    )
+
+    enabled: bool = True
+    max_steps: int = Field(default=10, ge=1, le=50)
+    max_tool_calls: int = Field(default=15, ge=1, le=100)
+    max_retries: int = Field(default=1, ge=0, le=5)
+    max_replans: int = Field(default=2, ge=0, le=5)
+    timeout_seconds: float = Field(default=120.0, ge=5.0, le=600.0)
+
+
 class AppSettings(BaseSettings):
     """Root application settings.
 
@@ -213,6 +229,7 @@ class AppSettings(BaseSettings):
     wake_word: WakeWordSettings = Field(default_factory=WakeWordSettings)
     vision: VisionSettings = Field(default_factory=VisionSettings)
     memory: MemorySettings = Field(default_factory=MemorySettings)
+    planning: PlanningSettings = Field(default_factory=PlanningSettings)
 
     @field_validator("app_env", mode="before")
     @classmethod

@@ -1,6 +1,11 @@
 """Windows-specific safe tools."""
 
+from __future__ import annotations
+
+from typing import Any
+
 from src.search.interfaces.provider import WebSearchProvider
+
 from src.tools.registry.registry import ToolRegistry
 from src.tools.screen_vision import ScreenVisionTool
 from src.tools.web.search import WebSearchTool
@@ -20,6 +25,7 @@ from src.tools.windows.volume_control import VolumeControlTool
 
 def create_default_windows_registry(
     search_provider: WebSearchProvider | None = None,
+    memory_service: Any | None = None,
 ) -> ToolRegistry:
     """Create and return a ToolRegistry pre-populated with default safe Windows tools, web search, and screen vision."""
     registry = ToolRegistry()
@@ -54,13 +60,14 @@ def create_default_windows_registry(
         SearchMemoryTool,
     )
 
-    registry.register_tool(RememberTool())
-    registry.register_tool(SearchMemoryTool())
-    registry.register_tool(ListMemoriesTool())
-    registry.register_tool(DeleteMemoryTool())
-    registry.register_tool(ClearMemoryTool())
+    registry.register_tool(RememberTool(service=memory_service))
+    registry.register_tool(SearchMemoryTool(service=memory_service))
+    registry.register_tool(ListMemoriesTool(service=memory_service))
+    registry.register_tool(DeleteMemoryTool(service=memory_service))
+    registry.register_tool(ClearMemoryTool(service=memory_service))
 
     return registry
+
 
 
 __all__ = [

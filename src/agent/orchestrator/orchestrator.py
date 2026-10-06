@@ -64,6 +64,7 @@ class AgentOrchestrator:
         tool_executor: ToolExecutor | None = None,
         max_tool_iterations: int = 5,
         memory_service: Any | None = None,
+        planner: Any | None = None,
     ) -> None:
         """Initialize the agent orchestrator.
 
@@ -74,11 +75,13 @@ class AgentOrchestrator:
             tool_executor: Optional ToolExecutor for executing tools requested by LLM.
             max_tool_iterations: Maximum consecutive tool execution loops per user turn.
             memory_service: Optional MemoryService for injecting relevant long-term memory.
+            planner: Optional Planner for multi-step execution.
         """
         self._provider = provider
         self._tool_executor = tool_executor
         self._max_tool_iterations = max_tool_iterations
         self._memory_service = memory_service
+        self._planner = planner
         self._logger = get_logger("agent.orchestrator")
 
         # Configure system prompt, optionally augmenting with tool schemas if executor is set
@@ -135,6 +138,37 @@ class AgentOrchestrator:
         """The memory service instance, if configured."""
         return self._memory_service
 
+    @property
+    def planner(self) -> Any | None:
+        """The planner instance, if configured."""
+        return self._planner
+
+    async def plan_and_execute(
+        self,
+        objective: str,
+        on_confirmation: Any | None = None,
+    ) -> Any:
+        """Execute a multi-step objective using the planner.
+
+        Args:
+            objective: Natural language task to decompose and execute.
+            on_confirmation: Optional async confirmation callback.
+
+        Returns:
+            PlanResult detailing execution status and synthesized response.
+        """
+        if not self._planner:
+            raise RuntimeError("Cannot plan: Planner is not configured on AgentOrchestrator.")
+
+        self._context.add_user_message(objective.strip())
+        plan_result = await self._planner.execute_objective(
+            objective=objective.strip(),
+            on_confirmation=on_confirmation,
+        )
+        if plan_result.final_response:
+            self._context.add_assistant_message(plan_result.final_response)
+        return plan_result
+
     async def handle_message(
         self,
         user_input: str,
@@ -145,6 +179,12 @@ class AgentOrchestrator:
             raise ValueError("User input cannot be empty or whitespace.")
 
         clean_input = user_input.strip()
+
+        # If explicit planning is requested in kwargs or query starts with plan directive
+        if kwargs.get("use_planning", False) and self._planner:
+            res = await self.plan_and_execute(clean_input)
+            return res.final_response or ""
+
         self._context.add_user_message(clean_input)
 
         # Retrieve relevant user memory context if memory service is enabled

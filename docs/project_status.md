@@ -17,10 +17,57 @@ Tracking project milestones, progress, and deliverable verification for the Pers
 | **M6** | Wake Word / Hands-Free Activation | ✅ Complete | 2026-10-05 |
 | **M7** | Screen Vision | ✅ Complete | 2026-10-06 |
 | **M8** | Persistent Memory & Context Management | ✅ Complete | 2026-10-06 |
-| **M9** | Advanced Agent / Planning | ⬜ Not Started | Pending |
+| **M9** | Advanced Agent / Planning | ✅ Complete | 2026-10-07 |
 | **M10** | Desktop GUI / Systems Polish | ⬜ Not Started | Pending |
 
 > **Roadmap Note**: Retrieval-Augmented Generation (RAG) has been permanently deferred as an optional post-M10 capability per architectural steering.
+
+---
+
+## M9 Deliverables Checklist (Advanced Agent / Planning)
+
+All milestone deliverables for M9 have been completed and verified:
+
+- [x] **Planning Domain Models (`src/planning/models.py`)**:
+  - `PlanStatus`: Enum (`CREATED`, `READY`, `RUNNING`, `COMPLETED`, `FAILED`, `CANCELLED`).
+  - `StepStatus`: Enum (`PENDING`, `RUNNING`, `COMPLETED`, `FAILED`, `SKIPPED`, `CANCELLED`).
+  - `PlanStep`: Strongly typed step entity (`step_id`, `description`, `tool_name`, `arguments`, `dependencies`, `status`, `result`, `error`, `retries_attempted`, `started_at`, `completed_at`).
+  - `Plan`: Root plan model with state machine enforcement (`transition_to()`), `is_terminal()`, `get_step()`, `get_ready_steps()`, `get_dependent_steps()`, and privacy-safe `__repr__`.
+  - `ValidationResult`: Structured validation report (`is_valid`, `errors`, `warnings`, `confirmation_required_steps`).
+  - `PlanResult`: Final plan execution summary (`plan_id`, `status`, `steps_completed`, `steps_failed`, `steps_skipped`, `step_results`, `final_response`, `error`, `duration_seconds`).
+- [x] **Exception Hierarchy (`src/planning/exceptions.py`)**:
+  - Hierarchy rooted in `PlanningError`: `PlanValidationError`, `DependencyCycleError`, `UnknownToolError`, `PlanExecutionError`, `InvalidPlanStateTransitionError`, `PlanLimitExceededError`, `LoopProtectionError`, `PlanCancelledError`, `PlanTimeoutError`, `ConfirmationDeniedError`.
+- [x] **Protocol Abstraction (`src/planning/protocols.py`)**:
+  - `@runtime_checkable` `PlanValidatorProtocol`: `validate(plan)`.
+  - `@runtime_checkable` `PlanExecutorProtocol`: `execute(plan, context, on_confirmation, cancellation_event)`.
+  - `@runtime_checkable` `PlannerProtocol`: `create_plan(objective, available_tools, context)`.
+- [x] **Plan Validation & Cycle Detection (`src/planning/validator.py`)**:
+  - `PlanValidator`: Static validation checking maximum steps (<= 10), unique step IDs, tool registry presence, and forbidden tools.
+  - Three-color DFS (`WHITE`, `GRAY`, `BLACK`) cycle detection raising `DependencyCycleError` on circular step dependencies.
+  - Identifies steps requiring human confirmation and verifies dependency references exist.
+- [x] **Topological Plan Execution (`src/planning/executor.py`)**:
+  - `PlanExecutor`: Dependency-aware step execution resolving topological prerequisites.
+  - Dynamic argument interpolation: `$step_N.result`, `$step_N.result_data.field`, or `$step_N.field` resolved safely at execution time.
+  - Cascade failure and denial handling: If a prerequisite step fails or is denied, dependent steps automatically transition to `SKIPPED`.
+  - Loop protection: Hard cumulative tool call limit (15) and per-step retry limit (1) preventing runaway loops.
+  - Graceful cancellation (`asyncio.Event`) and wall-clock execution timeouts (120s).
+  - Human-in-the-loop confirmation callback (`on_confirmation`) for `CONFIRMATION_REQUIRED` tools.
+  - Structured observability logging for all plan lifecycle events.
+- [x] **LLM Planner & Decomposition (`src/planning/planner.py`)**:
+  - `Planner`: Structured JSON plan schema generation from natural language objectives.
+  - Automatic markdown code block extraction (` ```json ... ``` `) and robust error handling.
+  - Plan validation integration and optional replanning on failure (up to 2 iterations).
+  - Final natural-language answer synthesis summarizing completed step outputs.
+- [x] **Agent Orchestrator Integration (`src/agent/orchestrator/orchestrator.py`)**:
+  - `AgentOrchestrator.plan_and_execute(objective)` seamlessly exposes multi-step planning capability.
+  - Optional `planner` dependency injection preserves lightweight turn responses for simple conversational queries.
+- [x] **Configuration & Limits (`src/config/settings.py`, `.env.example`)**:
+  - `PlanningSettings`: `PLANNING_ENABLED`, `PLANNING_MAX_STEPS` (10), `PLANNING_MAX_TOOL_CALLS` (15), `PLANNING_MAX_RETRIES` (1), `PLANNING_MAX_REPLANS` (2), `PLANNING_TIMEOUT_SECONDS` (120.0).
+- [x] **Testing & Verification**:
+  - 30 unit tests (`tests/unit/test_planning.py`) covering models, state transitions, validation, DAG cycles, dynamic arguments, confirmation, retries, loop protection, and helpers.
+  - 4 end-to-end integration tests (`tests/integration/test_planning_e2e.py`) verifying real registered Windows tools, confirmation granting/denial, and orchestrator planning.
+  - Full regression test suite passing: **467 passed, 1 skipped, 0 failed**.
+  - Manual verification script (`scripts/test_planning.py`) passing all 10 verification scenarios.
 
 ---
 
