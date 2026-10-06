@@ -15,7 +15,7 @@ from typing import Any
 from src.agent.context.conversation import ConversationContext
 from src.config.logging import get_logger
 from src.llm.interfaces.exceptions import LLMError
-from src.llm.interfaces.models import LLMResponse, MessageRole, ToolCall
+from src.llm.interfaces.models import LLMResponse, Message, MessageRole, ToolCall
 from src.llm.interfaces.provider import LLMProvider
 from src.tools.executor.executor import ToolExecutor
 from src.tools.interfaces.models import ToolResult
@@ -63,6 +63,7 @@ class AgentOrchestrator:
         system_prompt: str | None = None,
         tool_executor: ToolExecutor | None = None,
         max_tool_iterations: int = 5,
+        memory_service: Any | None = None,
     ) -> None:
         """Initialize the agent orchestrator.
 
@@ -72,10 +73,12 @@ class AgentOrchestrator:
             system_prompt: Optional default system prompt.
             tool_executor: Optional ToolExecutor for executing tools requested by LLM.
             max_tool_iterations: Maximum consecutive tool execution loops per user turn.
+            memory_service: Optional MemoryService for injecting relevant long-term memory.
         """
         self._provider = provider
         self._tool_executor = tool_executor
         self._max_tool_iterations = max_tool_iterations
+        self._memory_service = memory_service
         self._logger = get_logger("agent.orchestrator")
 
         # Configure system prompt, optionally augmenting with tool schemas if executor is set
@@ -127,6 +130,11 @@ class AgentOrchestrator:
         """The tool executor instance, if configured."""
         return self._tool_executor
 
+    @property
+    def memory_service(self) -> Any | None:
+        """The memory service instance, if configured."""
+        return self._memory_service
+
     async def handle_message(
         self,
         user_input: str,
@@ -139,10 +147,35 @@ class AgentOrchestrator:
         clean_input = user_input.strip()
         self._context.add_user_message(clean_input)
 
+        # Retrieve relevant user memory context if memory service is enabled
+        memory_context = ""
+        if (
+            self._memory_service
+            and getattr(self._memory_service, "settings", None)
+            and getattr(self._memory_service.settings, "enabled", False)
+            and getattr(self._memory_service.settings, "auto_inject", False)
+        ):
+            try:
+                memory_context = await self._memory_service.get_relevant_context(clean_input)
+            except Exception as mem_err:
+                self._logger.debug("memory_context_retrieval_failed", error=str(mem_err))
+
         iteration = 0
         while iteration < self._max_tool_iterations:
             iteration += 1
-            messages = self._context.get_messages()
+            messages = list(self._context.get_messages())
+
+            # Inject memory context into system message if present
+            if memory_context and messages:
+                if messages[0].role == MessageRole.SYSTEM:
+                    messages[0] = messages[0].model_copy(
+                        update={"content": f"{messages[0].content}\n\n{memory_context}"}
+                    )
+                else:
+                    messages.insert(
+                        0,
+                        Message(role=MessageRole.SYSTEM, content=memory_context),
+                    )
 
             # Attach native tool schemas if available and supported
             completion_kwargs: dict[str, Any] = dict(kwargs)
@@ -226,7 +259,31 @@ class AgentOrchestrator:
 
         clean_input = user_input.strip()
         self._context.add_user_message(clean_input)
-        messages = self._context.get_messages()
+
+        # Retrieve relevant user memory context if memory service is enabled
+        memory_context = ""
+        if (
+            self._memory_service
+            and getattr(self._memory_service, "settings", None)
+            and getattr(self._memory_service.settings, "enabled", False)
+            and getattr(self._memory_service.settings, "auto_inject", False)
+        ):
+            try:
+                memory_context = await self._memory_service.get_relevant_context(clean_input)
+            except Exception as mem_err:
+                self._logger.debug("memory_stream_retrieval_failed", error=str(mem_err))
+
+        messages = list(self._context.get_messages())
+        if memory_context and messages:
+            if messages[0].role == MessageRole.SYSTEM:
+                messages[0] = messages[0].model_copy(
+                    update={"content": f"{messages[0].content}\n\n{memory_context}"}
+                )
+            else:
+                messages.insert(
+                    0,
+                    Message(role=MessageRole.SYSTEM, content=memory_context),
+                )
 
         self._logger.debug(
             "dispatching_stream",

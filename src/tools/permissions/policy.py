@@ -65,6 +65,14 @@ class PermissionPolicy:
         if tool_name == "screen_vision":
             return PermissionTier.CONFIRMATION_REQUIRED
 
+        # Memory write and deletion operations require explicit user confirmation (M8)
+        if tool_name in ("remember", "delete_memory", "clear_memory"):
+            return PermissionTier.CONFIRMATION_REQUIRED
+
+        # Memory search and listing operations are safe (M8)
+        if tool_name in ("search_memory", "list_memories"):
+            return PermissionTier.SAFE
+
         if reported_tier:
             try:
                 return PermissionTier(reported_tier)
@@ -83,8 +91,16 @@ class PermissionPolicy:
         Returns:
             (is_safe, failure_reason)
         """
-        # Web search queries and screen vision prompts are natural-language instructions, not shell commands.
-        skip_shell_patterns = tool_name in ("web_search", "screen_vision")
+        # Natural-language queries, prompts, and memory contents are not shell commands.
+        skip_shell_patterns = tool_name in (
+            "web_search",
+            "screen_vision",
+            "remember",
+            "search_memory",
+            "list_memories",
+            "delete_memory",
+            "clear_memory",
+        )
 
         for key, val in arguments.items():
             if isinstance(val, str):

@@ -168,6 +168,22 @@ class VisionSettings(BaseSettings):
     detail: str = "auto"  # "auto", "low", "high"
 
 
+class MemorySettings(BaseSettings):
+    """Persistent user memory configuration (M8)."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="MEMORY_",
+        frozen=True,
+    )
+
+    enabled: bool = True
+    database_path: str = "data/memory.db"
+    max_content_length: int = Field(default=1000, ge=10, le=10000)
+    max_search_results: int = Field(default=10, ge=1, le=50)
+    max_context_memories: int = Field(default=5, ge=1, le=20)
+    auto_inject: bool = True
+
+
 class AppSettings(BaseSettings):
     """Root application settings.
 
@@ -196,6 +212,7 @@ class AppSettings(BaseSettings):
     search: WebSearchSettings = Field(default_factory=WebSearchSettings)
     wake_word: WakeWordSettings = Field(default_factory=WakeWordSettings)
     vision: VisionSettings = Field(default_factory=VisionSettings)
+    memory: MemorySettings = Field(default_factory=MemorySettings)
 
     @field_validator("app_env", mode="before")
     @classmethod

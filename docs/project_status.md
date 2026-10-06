@@ -16,11 +16,57 @@ Tracking project milestones, progress, and deliverable verification for the Pers
 | **M5** | Web Intelligence | ✅ Complete | 2026-10-05 |
 | **M6** | Wake Word / Hands-Free Activation | ✅ Complete | 2026-10-05 |
 | **M7** | Screen Vision | ✅ Complete | 2026-10-06 |
-| **M8** | Persistent Memory & Context Management | ⬜ Not Started | Pending |
+| **M8** | Persistent Memory & Context Management | ✅ Complete | 2026-10-06 |
 | **M9** | Advanced Agent / Planning | ⬜ Not Started | Pending |
 | **M10** | Desktop GUI / Systems Polish | ⬜ Not Started | Pending |
 
 > **Roadmap Note**: Retrieval-Augmented Generation (RAG) has been permanently deferred as an optional post-M10 capability per architectural steering.
+
+---
+
+## M8 Deliverables Checklist (Persistent Memory)
+
+All milestone deliverables for M8 have been completed and verified:
+
+- [x] **Memory Domain Models (`src/memory/models.py`)**:
+  - `MemoryCategory`: Enum (`PREFERENCE`, `USER_PROFILE`, `FACT`, `INSTRUCTION`, `CONTEXT`, `GENERAL`).
+  - `MemorySource`: Enum (`USER_EXPLICIT`, `TOOL_EXECUTION`, `SYSTEM`).
+  - `Memory`: Structured entity with `id`, `category`, `key`, `content`, `confidence`, `source`, `created_at`, `updated_at`, `access_count`, `last_accessed_at`, `tags`, `metadata`.
+  - Privacy-safe `__repr__` and `__str__` suppressing raw memory text (`<Memory id=... category=... key=... [content hidden]>`).
+  - `MemorySearchResult`: Ranked search result with score and memory entity.
+- [x] **Exception Hierarchy (`src/memory/exceptions.py`)**:
+  - Rooted in `MemoryError`: `MemoryNotFoundError`, `MemoryValidationError`, `SecretDetectedError`, `MemoryStorageError`, `MemoryLimitExceededError`.
+- [x] **Protocol Abstraction (`src/memory/protocols.py`)**:
+  - `@runtime_checkable` `MemoryRepository`: `save(memory)`, `get(id)`, `get_by_key(key, category)`, `search(query, category, limit)`, `list_all(category, limit, offset)`, `delete(id)`, `delete_by_key(key, category)`, `clear(category)`, `count(category)`, `close()`.
+- [x] **Secret Detection & Security (`src/memory/secrets.py`)**:
+  - `detect_secrets(text)` scanning for API keys (OpenAI, Anthropic, GitHub, AWS, Slack), private keys, passwords, bearer tokens, JWTs.
+  - Automatically aborts persistence and raises `SecretDetectedError` if sensitive tokens are detected.
+- [x] **SQLite Storage Implementation (`src/memory/repository.py`)**:
+  - `SQLiteMemoryRepository`: Thread-safe, parameterized SQL queries, WAL journal mode, automatic table/index migration, JSON metadata serialization, token/keyword search ranking with category boosting.
+  - 100% durable persistence surviving application shutdown and process restarts.
+- [x] **Memory Service Coordination (`src/memory/service.py`)**:
+  - `MemoryService`: Validation (key/content bounds), secret scanning, thread-safe async delegation, and prompt-injection-safe `<user_memory>` XML context formatting.
+- [x] **Memory Tools (`src/tools/memory/`)**:
+  - `RememberTool` (`remember`): Bounded key/content persistence (`CONFIRMATION_REQUIRED`).
+  - `SearchMemoryTool` (`search_memory`): Query-based memory retrieval (`SAFE`).
+  - `ListMemoriesTool` (`list_memories`): Category-filtered memory browsing (`SAFE`).
+  - `DeleteMemoryTool` (`delete_memory`): Targeted memory deletion (`CONFIRMATION_REQUIRED`).
+  - `ClearMemoryTool` (`clear_memory`): Category or full memory clearing (`CONFIRMATION_REQUIRED`).
+  - Registered in default Windows registry (`src/tools/windows/__init__.py`).
+- [x] **Security & Permission Integration (`src/tools/permissions/policy.py`)**:
+  - Confirmation-gated write and deletion actions.
+  - Natural-language queries and content exempted from shell injection syntax false-positives while retaining path-traversal prevention.
+- [x] **Agent Orchestrator Integration (`src/agent/orchestrator/orchestrator.py`)**:
+  - Auto-injected relevant memories into conversation context via `<user_memory>` system prompt blocks.
+  - Clear untrusted data framing preventing prompt injection and instruction overrides.
+- [x] **Configuration & Environment (`src/config/settings.py`, `.env.example`, `.gitignore`)**:
+  - `MemorySettings`: `MEMORY_ENABLED`, `MEMORY_DATABASE_PATH`, `MEMORY_MAX_CONTENT_LENGTH`, `MEMORY_MAX_SEARCH_RESULTS`, `MEMORY_MAX_CONTEXT_MEMORIES`, `MEMORY_AUTO_INJECT`.
+  - Added SQLite database files and `data/` directory to `.gitignore`.
+- [x] **Testing & Verification**:
+  - 30 unit tests (`tests/unit/test_memory.py`) covering models, secrets, SQLite CRUD, process restart persistence, service, tools, and permissions.
+  - 4 integration tests (`tests/integration/test_memory_e2e.py`) covering tool execution with confirmation granted/denied, context injection, and prompt injection defense.
+  - Full regression suite passing: **433 passed, 1 skipped, 0 failed**.
+  - Manual verification script (`scripts/test_memory.py`) with all 10 verification steps passing.
 
 ---
 

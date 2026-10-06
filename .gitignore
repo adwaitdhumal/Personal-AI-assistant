@@ -41,3 +41,8 @@ logs/
 # Scratch & previews
 scratch/
 
+# Database & Persistent Memory (M8)
+*.db
+*.sqlite
+*.sqlite3
+data/

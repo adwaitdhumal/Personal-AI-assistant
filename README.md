@@ -6,7 +6,7 @@ A production-quality, milestone-driven AI desktop assistant for Windows. Designe
 
 ## Current Status
 
-**M7 — Screen Vision: Complete (✅)**
+**M8 — Persistent Memory: Complete (✅)**
 
 The core project supports:
 - **Conversation & Orchestration (M1)**: Multi-turn dialogue, context sliding-window pruning, and OpenAI provider integration.
@@ -16,12 +16,22 @@ The core project supports:
 - **Web Intelligence (M5)**: Pluggable, async-first web search abstraction (`WebSearchProvider`), zero-credential public search (`DuckDuckGoSearchProvider`), API-keyed search (`TavilySearchProvider`), deterministic test provider (`MockWebSearchProvider`), and explicit typed tool (`WebSearchTool`).
 - **Wake Word & Hands-Free Activation (M6)**: Local ONNX-based wake word engine (`WakeWordDetector`), privacy-first passive frame processing, explicit `VoiceStateMachine`, one-shot utterance support ("Hey Addy, open Chrome"), self-activation prevention with post-speech cooldown timer, and full preservation of the ToolRegistry / PermissionManager / ToolExecutor security boundary.
 - **Screen Vision & Understanding (M7)**: On-demand screen understanding (`screen_vision`), volatile in-memory processing, automated aspect-ratio preserving downsampling (max 1920x1080), multimodal analysis (`OpenAIVisionProvider` GPT-4o with structured JSON schema outputs, `MockVisionProvider`), strict human-in-the-loop permission policy (`CONFIRMATION_REQUIRED`), and zero continuous background surveillance.
+- **Persistent Memory & Context Management (M8)**: Durable user preferences and facts stored in local SQLite (WAL mode), explicit creation boundary, secret detection filter rejecting credentials/passwords/API keys, `<user_memory>` context isolation defending against prompt injection, and confirmation-gated write/delete operations.
 
 ---
 
 ## Features Implemented
 
 - **Natural-Language Conversation**: Multi-turn dialogue with streaming token delivery and provider flexibility.
+- **Persistent Memory & Personalization (M8)**:
+  - `remember`: Explicit creation and updating of long-term memories with confirmation gating (`CONFIRMATION_REQUIRED`).
+  - `search_memory`: Keyword and category-scored memory lookup (`SAFE`).
+  - `list_memories`: Browsing memories by category (`SAFE`).
+  - `delete_memory` & `clear_memory`: Confirmation-gated deletion and clearing (`CONFIRMATION_REQUIRED`).
+  - **Secret Detection**: Automatic rejection of API keys, private keys, passwords, bearer tokens, and JWTs prior to storage.
+  - **Prompt Injection Defense**: Auto-injected memories in orchestrator wrapped in isolated `<user_memory>` XML blocks with explicit untrusted data instructions.
+  - **Durable Local Storage**: Single-process SQLite with WAL journal mode; survives application shutdown without external cloud or vector database dependencies.
+  - **Log Sanitization**: Memory content is masked in string representations and logs.
 - **Hands-Free Voice & Ambient Activation UI (M6, M6.1, M6.2)**:
   - Local, privacy-first wake word detection ("Hey Addy") with zero ambient cloud streaming.
   - One-shot command utterance capture ("Hey Addy, what's the weather?" handled in a single breath).
@@ -116,6 +126,16 @@ The core project supports:
     python scripts/test_wake_word.py --ui-test
     ```
 
+11. **Verify screen vision manually**:
+    ```powershell
+    python scripts/test_screen_vision.py
+    ```
+
+12. **Verify persistent memory manually**:
+    ```powershell
+    python scripts/test_memory.py
+    ```
+
 ---
 
 ## Project Structure
@@ -138,35 +158,30 @@ Personal AI assistant/
 │   ├── test_voice_assistant.py # Microphone & speaker verification (M2)
 │   ├── test_tools.py       # Safe PC tools verification (M3 & M4)
 │   ├── test_web_search.py  # Web intelligence verification (M5)
-│   └── test_wake_word.py   # Hands-free, wake-word & ambient UI verification (M6, M6.1, M6.2)
+│   ├── test_wake_word.py   # Hands-free, wake-word & ambient UI verification (M6, M6.1, M6.2)
+│   ├── test_screen_vision.py # Screen vision verification (M7)
+│   └── test_memory.py      # Persistent memory verification (M8)
 ├── src/                    # Application source code (src/ layout)
 │   ├── agent/              # Orchestrator and conversation context
 │   │   ├── context/        # ConversationContext with sliding window & tool history
-│   │   └── orchestrator/   # AgentOrchestrator coordinating LLM & Tool execution
+│   │   └── orchestrator/   # AgentOrchestrator coordinating LLM, Memory & Tool execution
 │   ├── config/             # Pydantic-settings & structlog logging
 │   ├── llm/                # LLMProvider protocol, OpenAI implementation & factory
+│   ├── memory/             # Persistent memory models, SQLite repo, secret detector, service (M8)
 │   ├── search/             # Web search abstraction & providers (M5)
-│   │   ├── interfaces/     # WebSearchProvider protocol, SearchRequest, SearchResultItem
-│   │   └── providers/      # DuckDuckGo, Tavily, Mock, and provider factory
-│   ├── tools/              # Tool execution, permissions, registry & tools (M3–M5)
+│   ├── tools/              # Tool execution, permissions, registry & tools (M3–M5, M7, M8)
+│   │   ├── executor/       # ToolExecutor with argument validation & timing
 │   │   ├── interfaces/     # Tool protocol, BaseTool, ToolResult, ToolDefinition
+│   │   ├── memory/         # Persistent memory tools (remember, search, list, delete, clear)
 │   │   ├── permissions/    # PermissionManager, PermissionPolicy, PermissionTier
 │   │   ├── registry/       # ToolRegistry for discovery and schema export
-│   │   ├── executor/       # ToolExecutor with argument validation & timing
+│   │   ├── screen_vision.py # Screen vision tool (M7)
 │   │   ├── web/            # Web tools (WebSearchTool)
 │   │   └── windows/        # Safe Windows tools (system info, app launcher, files, URL, folder, media, volume, screenshot, active window)
 │   ├── ui/                 # Ambient activation UI overlay (M6.2)
-│   │   ├── activation_overlay.py # Windows DWM transparent click-through edge glow window
-│   │   ├── controller.py   # ActivationUIController connecting VoiceStateMachine to overlay
-│   │   └── models.py       # OverlayVisualState and OverlayConfig
+│   ├── vision/             # Screen capture, downsampling, vision providers & service (M7)
 │   └── voice/              # Audio capture, STT, TTS, state machine & wake word (M2, M6)
-│       ├── audio/          # DeviceManager, AudioRecorder, AudioPlayer
-│       ├── interfaces/     # STTProvider, TTSProvider protocols, AudioData, exceptions
-│       ├── service/        # VoiceAssistant adapter & VoiceStateMachine
-│       ├── stt/            # Whisper & Mock STT providers
-│       ├── tts/            # SAPI, OpenAI & Mock TTS providers
-│       └── wake/           # WakeWordDetector protocol, openWakeWord & Mock detectors (M6, M6.1)
-└── tests/                  # Test suite (360 passed, 1 skipped, 0 failed)
+└── tests/                  # Test suite (433 passed, 1 skipped, 0 failed)
 ```
 
 ---

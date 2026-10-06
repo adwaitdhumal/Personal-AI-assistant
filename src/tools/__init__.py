@@ -11,6 +11,13 @@ from src.tools.interfaces.exceptions import (
 )
 from src.tools.interfaces.models import ToolCall, ToolDefinition, ToolResult
 from src.tools.interfaces.tool import BaseTool, Tool
+from src.tools.memory import (
+    ClearMemoryTool,
+    DeleteMemoryTool,
+    ListMemoriesTool,
+    RememberTool,
+    SearchMemoryTool,
+)
 from src.tools.permissions.manager import PermissionManager
 from src.tools.permissions.models import PermissionDecision, PermissionTier
 from src.tools.permissions.policy import PermissionPolicy
@@ -21,13 +28,18 @@ from src.tools.windows import create_default_windows_registry
 
 __all__ = [
     "BaseTool",
+    "ClearMemoryTool",
     "ConfirmationRequiredError",
+    "DeleteMemoryTool",
+    "ListMemoriesTool",
     "PermissionDecision",
     "PermissionDeniedError",
     "PermissionManager",
     "PermissionPolicy",
     "PermissionTier",
+    "RememberTool",
     "ScreenVisionTool",
+    "SearchMemoryTool",
     "Tool",
     "ToolCall",
     "ToolDefinition",

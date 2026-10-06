@@ -57,11 +57,15 @@ tests/
 │   ├── test_active_window_tool.py   # ActiveWindowTool foreground window inspection tests (M4)
 │   ├── test_search_models_and_exceptions.py # SearchRequest, models & error hierarchy tests (M5)
 │   ├── test_search_providers.py     # DuckDuckGo, Tavily, Mock, and factory tests (M5)
-│   └── test_web_search_tool.py      # WebSearchTool execution, validation & permission tests (M5)
+│   ├── test_web_search_tool.py      # WebSearchTool execution, validation & permission tests (M5)
+│   ├── test_screen_vision.py        # Screen capture, downsampling, vision providers & tools (M7)
+│   └── test_memory.py               # Memory models, secret detection, SQLite CRUD & tools (M8)
 └── integration/                     # End-to-end integration tests
     ├── test_assistant_e2e.py        # Multi-turn text conversation e2e tests
     ├── test_voice_e2e.py            # STT -> Orchestrator -> TTS e2e tests
-    └── test_tools_orchestration_e2e.py # Tool execution, voice, and web search e2e (M3–M5)
+    ├── test_tools_orchestration_e2e.py # Tool execution, voice, and web search e2e (M3–M5)
+    ├── test_screen_vision_e2e.py    # Screen vision tool execution e2e (M7)
+    └── test_memory_e2e.py           # Persistent memory tool execution & context injection e2e (M8)
 ```
 
 ---
@@ -79,6 +83,7 @@ tests/
 | **M6** (Hands-Free Voice & Wake Word) | 344 | 1 | ✅ 344 passed, 1 skipped, 0 failed |
 | **M6.1 + M6.2** (Local Wake & Ambient UI) | 364 | 1 | ✅ 364 passed, 1 skipped, 0 failed |
 | **M7** (Screen Vision & Understanding) | 399 | 1 | ✅ 399 passed, 1 skipped, 0 failed |
+| **M8** (Persistent Memory) | 433 | 1 | ✅ 433 passed, 1 skipped, 0 failed |
 
 *(Note: The 1 skipped test is `tests/integration/test_assistant_e2e.py::test_live_openai_provider`, which conditionally executes only when a live `LLM_API_KEY` is present in the environment)*
 
@@ -89,6 +94,11 @@ tests/
 Execute the full test suite from the repository root:
 ```powershell
 pytest
+```
+
+Run M8 memory tests:
+```powershell
+pytest tests/unit/test_memory.py tests/integration/test_memory_e2e.py
 ```
 
 Run M7 screen vision tests:
@@ -107,4 +117,5 @@ python scripts/test_tools.py
 python scripts/test_web_search.py
 python scripts/test_wake_word.py
 python scripts/test_screen_vision.py
+python scripts/test_memory.py
 ```

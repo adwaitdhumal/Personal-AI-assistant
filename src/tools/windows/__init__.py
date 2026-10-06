@@ -44,6 +44,22 @@ def create_default_windows_registry(
 
     # M7 Tools
     registry.register_tool(ScreenVisionTool())
+
+    # M8 Memory Tools
+    from src.tools.memory import (
+        ClearMemoryTool,
+        DeleteMemoryTool,
+        ListMemoriesTool,
+        RememberTool,
+        SearchMemoryTool,
+    )
+
+    registry.register_tool(RememberTool())
+    registry.register_tool(SearchMemoryTool())
+    registry.register_tool(ListMemoriesTool())
+    registry.register_tool(DeleteMemoryTool())
+    registry.register_tool(ClearMemoryTool())
+
     return registry
 
 
