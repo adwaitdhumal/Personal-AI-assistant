@@ -397,6 +397,66 @@ The planning subsystem models step dependencies as a Directed Acyclic Graph (DAG
 
 ---
 
+## Desktop GUI & Application Presentation Layer (M10)
+
+M10 unifies all assistant capabilities into a cohesive Windows desktop application. The GUI acts strictly as a presentation and interaction layer without bypassing domain services or security boundaries.
+
+### Desktop Presentation Architecture
+
+```text
+┌────────────────────────────────────────────────────────────────────────┐
+│                        DesktopApp (Coordinator)                        │
+│  ┌───────────────────────┐ ┌───────────────────┐ ┌───────────────────┐ │
+│  │      MainWindow       │ │  SystemTrayMgr    │ │  ActivationUI     │ │
+│  │  - ChatMessageWidget  │ │  - Minimize2Tray  │ │  - Siri Glow M6.2 │ │
+│  │  - VoiceIndicator     │ │  - Status Menu    │ │  - Edge Ambient   │ │
+│  │  - ActivityBar        │ │  - Background Wkr │ │                   │ │
+│  │  - PlanningProgress   │ │                   │ │                   │ │
+│  └───────────┬───────────┘ └─────────┬─────────┘ └─────────┬─────────┘ │
+│              │                       │                     │           │
+│              ▼                       ▼                     ▼           │
+│  ┌───────────────────────────────────────────────────────────────────┐ │
+│  │                     AsyncBridge (Thread-Safe)                     │ │
+│  │     - Dedicated Background asyncio Loop                           │ │
+│  │     - Thread-Safe queue.Queue for UI-bound Callbacks              │ │
+│  │     - Periodic Polling & Drain on Tkinter Main Thread             │ │
+│  └───────────────────────────────────┬───────────────────────────────┘ │
+└──────────────────────────────────────┼─────────────────────────────────┘
+                                       │
+                             Domain Services (Async)
+                                       ▼
+┌────────────────────────────────────────────────────────────────────────┐
+│  AgentOrchestrator   │  VoiceAssistant     │  Planner / PlanExecutor   │
+│  MemoryService       │  ScreenVisionTool   │  ToolExecutor & Registry  │
+│  PermissionManager   │  WebSearchProvider  │  LLMProvider              │
+└────────────────────────────────────────────────────────────────────────┘
+```
+
+### Concurrency & Thread-Safety Model
+1. **Tkinter Main Thread**:
+   - The UI runs standard library Tkinter on the process main thread.
+   - It is an absolute architectural invariant that Tkinter widget methods are never called from background threads.
+   - Periodic timer polling (`root.after(20, self._process_ui_queue)`) safely drains queued callbacks on the main thread.
+2. **Dedicated Background asyncio Event Loop Thread**:
+   - `AsyncBridge` launches and manages a dedicated daemon thread running `asyncio.run_forever()`.
+   - Domain async coroutines (`orchestrator.chat()`, `orchestrator.plan_and_execute()`, `voice.start_listening()`) execute cleanly on this loop without blocking UI rendering.
+   - Coroutines communicate back to the UI thread via `bridge.dispatch_to_ui(callback, *args)`.
+3. **Dedicated System Tray Thread**:
+   - `SystemTrayManager` runs `pystray.Icon.run()` on a separate daemon thread to prevent the system tray message pump from starving the Tkinter main loop.
+
+### UI Components & Dialogs
+- **Chat Feed**: Canvas-based scrolling container hosting structured user prompt cards, assistant response bubbles (with real-time streaming token append), and error alerts.
+- **Voice Indicator**: Visual pill badge tracking real-time voice state machine transitions (`IDLE`, `LISTENING`, `PROCESSING`, `SPEAKING`, `ERROR`).
+- **Activity Bar**: Real-time contextual indicator showing active background operations (e.g. Web Search, Screen Vision, Memory).
+- **Planning Progress Widget**: Visual step-by-step progress component rendering multi-step plan objectives, live status icons, completed steps, and user cancellation.
+- **Modal Dialogs**:
+  - `PermissionDialog`: Modal confirmation for `CONFIRMATION_REQUIRED` actions with user-readable parameter formatting, safe keyboard defaults (Cancel button focused), and Escape key dismiss.
+  - `MemoryDialog`: Card-based memory viewer allowing searching, inspecting, and deleting stored user facts.
+  - `SettingsDialog`: Tabbed configuration manager with masked credential fields and safety validation.
+- **Error Sanitization**: `format_user_error` ensures that uncaught exceptions are rendered to the user as actionable, friendly messages without leaking internal tracebacks, local paths, or environment secrets.
+
+---
+
 ## Technology Stack
 
 - **Language Runtime**: Python 3.11+
@@ -406,9 +466,11 @@ The planning subsystem models step dependencies as a Directed Acyclic Graph (DAG
 - **HTTP Client**: `httpx` (v0.27+)
 - **Audio Capture & Synthesis**: `sounddevice` (v0.5+), `numpy` (v1.26+), Windows SAPI
 - **Wake Word Engine**: `openwakeword` (v0.6+), `onnxruntime` (v1.18+)
-- **Desktop UI & Windowing**: `tkinter`, `ctypes` (Win32 DWM / user32 extended window styles)
+- **Desktop UI & Windowing**: `tkinter`, `ttk`, `ctypes` (Win32 DWM / user32 DPI & extended window styles)
+- **System Tray Integration**: `pystray` (v0.19+)
 - **OS & System Metrics**: `psutil` (v5.9+), `ctypes` (Win32 user32 APIs)
 - **Windows Core Audio**: `pycaw` (COM API volume management)
 - **Display Capture**: `mss` (v10.0+), `pillow` (v10.0+)
 - **Persistent Storage**: `sqlite3` (Standard library, WAL mode)
 - **Testing Framework**: `pytest` (v8.0+), `pytest-asyncio` (v0.23+)
+

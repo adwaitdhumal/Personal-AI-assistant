@@ -750,3 +750,45 @@ We implement a strictly bounded, permission-aware planning subsystem:
 ### Consequences
 - **Positive**: Enables multi-step reasoning and tool chaining with deterministic guardrails; prevents infinite loops and circular deadlocks; guarantees human approval for sensitive actions; zero architectural drift.
 - **Negative**: Dynamic arguments depend on previous steps producing predictable JSON schemas or text formats; replanning is bounded to 2 attempts, meaning ill-posed objectives will cleanly fail rather than indefinitely searching for solutions.
+
+---
+
+## ADR-033: Desktop GUI Architecture, Thread-Safe AsyncBridge, and Decoupled Presentation Layer (M10)
+
+### Status
+Accepted
+
+### Context
+Transforming the backend AI assistant into a polished, responsive Windows desktop application requires a graphical interface, system tray presence, real-time activity indicators, interactive confirmation dialogs, memory inspection tools, and settings management. However, building a GUI over an asynchronous AI orchestrator presents critical architectural challenges:
+1. **Concurrency & Thread-Safety**: Tkinter runs on a single main UI thread. Calling Tkinter methods directly from background worker threads or asyncio tasks causes fatal crashes (`RuntimeError: main thread is not in main loop`), corrupts Tcl event loops, or freezes the GUI.
+2. **UI Decoupling & Architectural Boundaries**: The GUI must strictly remain a presentation layer. It must not absorb domain logic or become a back-channel to bypass existing security controls (`PermissionManager`, `ToolRegistry`, `ToolExecutor`, `MemoryService`, `Planner`).
+3. **External Native Dependencies**: Heavy frameworks (e.g. Qt/PySide) introduce massive installation footprints (>100MB), complex C++ bindings, and licensing issues, whereas web/electron wrappers introduce severe memory overhead.
+4. **Non-Blocking System Tray**: The application must support minimize-to-tray and background operation without blocking the Tk main loop or dropping notifications.
+
+### Decision
+We implement a lightweight, decoupled Desktop GUI presentation layer:
+1. **Standard Tkinter with Custom Dark Styling**:
+   - Standard library `tkinter` + `ttk` ensures zero extra binary bloat, fast startup, native Windows DPI awareness (`windll.shcore.SetProcessDpiAwareness`), and low memory overhead.
+   - Centralized theme tokens in `theme.py` enforce consistent colors, margins, and typography.
+2. **Thread-Safe `AsyncBridge` with Queue-Based Marshalling**:
+   - Dedicated daemon thread running an isolated `asyncio` event loop.
+   - Callbacks targeted for the UI thread are posted into a thread-safe `queue.Queue`.
+   - The Tkinter main thread periodically polls and drains the queue via `root.after(20, ...)` and `drain_ui_queue()`, guaranteeing zero cross-thread GUI mutation.
+3. **Decoupled Controller (`DesktopApp`)**:
+   - `DesktopApp` acts purely as a coordinator between the presentation widgets and domain services (`AgentOrchestrator`, `VoiceAssistant`, `Planner`, `MemoryService`, `ActivationUIController`).
+   - The GUI never accesses raw OS APIs or bypasses permissions; all actions flow through the established pipeline.
+4. **Non-Blocking System Tray Integration (`SystemTrayManager`)**:
+   - Uses `pystray` running on a background worker thread.
+   - Generates fallback icon images in memory via `PIL.Image` if icon files are missing.
+   - Headless testing flag prevents instantiating OS message pumps in headless test environments.
+5. **Modal Dialogs with Safe Defaults**:
+   - `PermissionDialog`: Confirmation prompt for privileged actions with user-readable parameter formatting, defaulting focus to Cancel for safety.
+   - `MemoryDialog`: Card-based memory viewer allowing viewing, searching, and deleting saved memories.
+   - `SettingsDialog`: Tabbed configuration interface with masked secret inputs and numeric validation.
+6. **Privacy & Error Sanitization**:
+   - `format_user_error` intercepts all exceptions presented to users, stripping internal stack traces, system paths, and API keys.
+
+### Consequences
+- **Positive**: Responsive, lightweight desktop experience; strict thread-safety with zero Tk crashes; full preservation of domain boundaries and permission tiers; headless testability.
+- **Negative**: Tkinter UI components require manual canvas scrolling and custom styling for advanced widgets rather than modern CSS-like layouts.
+

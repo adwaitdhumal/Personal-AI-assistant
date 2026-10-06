@@ -6,7 +6,7 @@ A production-quality, milestone-driven AI desktop assistant for Windows. Designe
 
 ## Current Status
 
-**M9 — Advanced Agent / Planning: Complete (✅)**
+**M10 — Desktop GUI / Systems Polish: Complete (✅)**
 
 The core project supports:
 - **Conversation & Orchestration (M1)**: Multi-turn dialogue, context sliding-window pruning, and OpenAI provider integration.
@@ -18,11 +18,23 @@ The core project supports:
 - **Screen Vision & Understanding (M7)**: On-demand screen understanding (`screen_vision`), volatile in-memory processing, automated aspect-ratio preserving downsampling (max 1920x1080), multimodal analysis (`OpenAIVisionProvider` GPT-4o with structured JSON schema outputs, `MockVisionProvider`), strict human-in-the-loop permission policy (`CONFIRMATION_REQUIRED`), and zero continuous background surveillance.
 - **Persistent Memory & Context Management (M8)**: Durable user preferences and facts stored in local SQLite (WAL mode), explicit creation boundary, secret detection filter rejecting credentials/passwords/API keys, `<user_memory>` context isolation defending against prompt injection, and confirmation-gated write/delete operations.
 - **Advanced Agent / Multi-Step Planning (M9)**: Bounded, permission-aware multi-step planning and execution layer (`Planner`, `PlanValidator`, `PlanExecutor`), Directed Acyclic Graph (DAG) dependency resolution, topological execution with dynamic argument interpolation (`$step_1.result_data.field`), human confirmation gating for sensitive actions, 3-color DFS cycle detection, loop protection (max 15 tool calls), transient retry policies, and cooperative cancellation.
+- **Desktop GUI & Systems Polish (M10)**: Modern Windows desktop interface (`DesktopApp`, `MainWindow`), thread-safe `AsyncBridge` with decoupled background event loop and queue marshalling, system tray integration (`SystemTrayManager`) with minimize-to-tray, streaming chat cards, voice state indicator pill, activity status bar, live planning progress widget, modal permission dialog, interactive memory manager dialog, tabbed configuration settings, and sanitized user-facing error formatting.
 
 ---
 
 ## Features Implemented
 
+- **Desktop GUI Application (M10)**:
+  - `DesktopApp` controller coordinating presentation with all underlying domain services.
+  - Native Windows high-DPI scaling (`windll.shcore.SetProcessDpiAwareness`) and modern dark theme palette.
+  - Scrollable chat feed with distinct user prompts, markdown-friendly assistant bubbles, real-time token streaming append, and sanitized error cards.
+  - Live `VoiceIndicatorWidget` pill reflecting voice state machine transitions (`IDLE`, `LISTENING`, `PROCESSING`, `SPEAKING`, `ERROR`).
+  - Contextual `ActivityBar` displaying ongoing background operations (Web Search, Screen Vision, Memory).
+  - Structured `PlanningProgressWidget` displaying multi-step plan objectives, live step execution status, and cooperative plan cancellation.
+  - `PermissionDialog`: Modal confirmation for `CONFIRMATION_REQUIRED` actions with safe default keyboard focus (Cancel).
+  - `MemoryDialog`: Interactive card-based memory manager for searching, viewing, and deleting saved user facts.
+  - `SettingsDialog`: Tabbed configuration manager with masked API keys and validation.
+  - `SystemTrayManager`: Background tray icon with status menu and clean window hide/restore.
 - **Natural-Language Conversation**: Multi-turn dialogue with streaming token delivery and provider flexibility.
 - **Advanced Agent / Multi-Step Planning (M9)**:
   - `Planner`: Decomposes compound objectives into structured JSON execution plans with topological step dependencies.
@@ -107,42 +119,53 @@ The core project supports:
    copy .env.example .env
    ```
 
-6. **Run the complete test suite**:
+6. **Launch the Desktop Application (M10)**:
+   ```powershell
+   python -m src.ui.desktop.app
+   ```
+   *(or run `python scripts/run_assistant.py` for the interactive terminal assistant)*
+
+7. **Run the complete test suite**:
    ```powershell
    pytest
    ```
 
-7. **Verify safe tools manually**:
+8. **Verify desktop GUI manually**:
+   ```powershell
+   python scripts/test_desktop_app.py
+   ```
+
+9. **Verify safe tools manually**:
    ```powershell
    python scripts/test_tools.py
    ```
 
-8. **Verify web search manually**:
+10. **Verify web search manually**:
    ```powershell
    python scripts/test_web_search.py
    ```
 
-9. **Verify wake word & hands-free activation**:
+11. **Verify wake word & hands-free activation**:
    ```powershell
    python scripts/test_wake_word.py
    ```
 
-10. **Verify ambient activation UI overlay**:
+12. **Verify ambient activation UI overlay**:
     ```powershell
     python scripts/test_wake_word.py --ui-test
     ```
 
-11. **Verify screen vision manually**:
+13. **Verify screen vision manually**:
     ```powershell
     python scripts/test_screen_vision.py
     ```
 
-12. **Verify persistent memory manually**:
+14. **Verify persistent memory manually**:
     ```powershell
     python scripts/test_memory.py
     ```
 
-13. **Verify multi-step planning manually**:
+15. **Verify multi-step planning manually**:
     ```powershell
     python scripts/test_planning.py
     ```
@@ -166,13 +189,14 @@ Personal AI assistant/
 │   └── README.md           # Instructions for training & placing custom 'hey_addy.onnx'
 ├── scripts/                # Manual verification utilities
 │   ├── run_assistant.py    # Interactive text assistant CLI (M1)
-│   ├── test_voice_assistant.py # Microphone & speaker verification (M2)
-│   ├── test_tools.py       # Safe PC tools verification (M3 & M4)
-│   ├── test_web_search.py  # Web intelligence verification (M5)
-│   ├── test_wake_word.py   # Hands-free, wake-word & ambient UI verification (M6, M6.1, M6.2)
-│   ├── test_screen_vision.py # Screen vision verification (M7)
+│   ├── test_desktop_app.py # Desktop GUI verification suite (M10)
+│   ├── test_planning.py    # Multi-step planning verification (M9)
 │   ├── test_memory.py      # Persistent memory verification (M8)
-│   └── test_planning.py    # Multi-step planning verification (M9)
+│   ├── test_screen_vision.py # Screen vision verification (M7)
+│   ├── test_wake_word.py   # Hands-free, wake-word & ambient UI verification (M6, M6.1, M6.2)
+│   ├── test_web_search.py  # Web intelligence verification (M5)
+│   ├── test_tools.py       # Safe PC tools verification (M3 & M4)
+│   └── test_voice_assistant.py # Microphone & speaker verification (M2)
 ├── src/                    # Application source code (src/ layout)
 │   ├── agent/              # Orchestrator and conversation context
 │   │   ├── context/        # ConversationContext with sliding window & tool history
@@ -191,10 +215,12 @@ Personal AI assistant/
 │   │   ├── screen_vision.py # Screen vision tool (M7)
 │   │   ├── web/            # Web tools (WebSearchTool)
 │   │   └── windows/        # Safe Windows tools (system info, app launcher, files, URL, folder, media, volume, screenshot, active window)
-│   ├── ui/                 # Ambient activation UI overlay (M6.2)
+│   ├── ui/                 # Ambient activation UI (M6.2) & Desktop application (M10)
+│   │   ├── activation/     # Fullscreen glowing ambient edge activation overlay
+│   │   └── desktop/        # Desktop GUI application, main window, bridge, tray, dialogs & components
 │   ├── vision/             # Screen capture, downsampling, vision providers & service (M7)
 │   └── voice/              # Audio capture, STT, TTS, state machine & wake word (M2, M6)
-└── tests/                  # Test suite (467 passed, 1 skipped, 0 failed)
+└── tests/                  # Test suite (488 passed, 1 skipped, 0 failed)
 ```
 
 ---

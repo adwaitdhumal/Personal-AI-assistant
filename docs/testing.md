@@ -60,14 +60,16 @@ tests/
 │   ├── test_web_search_tool.py      # WebSearchTool execution, validation & permission tests (M5)
 │   ├── test_screen_vision.py        # Screen capture, downsampling, vision providers & tools (M7)
 │   ├── test_memory.py               # Memory models, secret detection, SQLite CRUD & tools (M8)
-│   └── test_planning.py             # Plan models, DAG validation, loops, retries & execution (M9)
+│   ├── test_planning.py             # Plan models, DAG validation, loops, retries & execution (M9)
+│   └── test_desktop_app.py          # Desktop theme, error sanitization, bridge & widgets (M10)
 └── integration/                     # End-to-end integration tests
     ├── test_assistant_e2e.py        # Multi-turn text conversation e2e tests
     ├── test_voice_e2e.py            # STT -> Orchestrator -> TTS e2e tests
     ├── test_tools_orchestration_e2e.py # Tool execution, voice, and web search e2e (M3–M5)
     ├── test_screen_vision_e2e.py    # Screen vision tool execution e2e (M7)
     ├── test_memory_e2e.py           # Persistent memory tool execution & context injection e2e (M8)
-    └── test_planning_e2e.py         # Multi-step plan execution, confirmation & orchestration e2e (M9)
+    ├── test_planning_e2e.py         # Multi-step plan execution, confirmation & orchestration e2e (M9)
+    └── test_desktop_app_e2e.py      # Desktop app lifecycle, chat flow & confirmation e2e (M10)
 ```
 
 ---
@@ -87,6 +89,7 @@ tests/
 | **M7** (Screen Vision & Understanding) | 399 | 1 | ✅ 399 passed, 1 skipped, 0 failed |
 | **M8** (Persistent Memory) | 433 | 1 | ✅ 433 passed, 1 skipped, 0 failed |
 | **M9** (Advanced Agent / Planning) | 467 | 1 | ✅ 467 passed, 1 skipped, 0 failed |
+| **M10** (Desktop GUI / Systems Polish) | 488 | 1 | ✅ 488 passed, 1 skipped, 0 failed |
 
 *(Note: The 1 skipped test is `tests/integration/test_assistant_e2e.py::test_live_openai_provider`, which conditionally executes only when a live `LLM_API_KEY` is present in the environment)*
 
@@ -97,6 +100,11 @@ tests/
 Execute the full test suite from the repository root:
 ```powershell
 pytest
+```
+
+Run M10 desktop application tests:
+```powershell
+pytest tests/unit/test_desktop_app.py tests/integration/test_desktop_app_e2e.py
 ```
 
 Run M9 planning tests:
@@ -121,10 +129,12 @@ pytest tests/integration/
 
 Run manual verification scripts:
 ```powershell
-python scripts/test_tools.py
-python scripts/test_web_search.py
-python scripts/test_wake_word.py
-python scripts/test_screen_vision.py
-python scripts/test_memory.py
+python scripts/test_desktop_app.py
 python scripts/test_planning.py
+python scripts/test_memory.py
+python scripts/test_screen_vision.py
+python scripts/test_wake_word.py
+python scripts/test_web_search.py
+python scripts/test_tools.py
 ```
+

@@ -18,9 +18,38 @@ Tracking project milestones, progress, and deliverable verification for the Pers
 | **M7** | Screen Vision | ✅ Complete | 2026-10-06 |
 | **M8** | Persistent Memory & Context Management | ✅ Complete | 2026-10-06 |
 | **M9** | Advanced Agent / Planning | ✅ Complete | 2026-10-07 |
-| **M10** | Desktop GUI / Systems Polish | ⬜ Not Started | Pending |
+| **M10** | Desktop GUI / Systems Polish | ✅ Complete | 2026-10-07 |
 
 > **Roadmap Note**: Retrieval-Augmented Generation (RAG) has been permanently deferred as an optional post-M10 capability per architectural steering.
+
+---
+
+## M10 Deliverables Checklist (Desktop GUI / Systems Polish)
+
+All milestone deliverables for M10 have been completed and verified:
+
+- [x] **Desktop Architecture & Presentation Layer (`src/ui/desktop/`)**:
+  - `MainWindow` (`src/ui/desktop/main_window.py`): Dark-themed primary GUI with Windows high-DPI scaling, responsive scrolling canvas, header brand indicator, and non-blocking input controls.
+  - `DesktopApp` (`src/ui/desktop/app.py`): Top-level lifecycle and orchestration coordinator tying presentation cleanly to domain services without bypassing permissions, tool executors, planners, or memory services.
+  - `AsyncBridge` (`src/ui/desktop/async_bridge.py`): Thread-safe asynchronous event bridge running a dedicated daemon `asyncio` event loop with a thread-safe `queue.Queue` draining callbacks onto the Tkinter main thread.
+  - `SystemTrayManager` (`src/ui/desktop/tray.py`): Windows system tray integration via `pystray` with dynamically generated icons (`create_default_tray_image`) and headless test support.
+- [x] **UI Components (`src/ui/desktop/components/`)**:
+  - `ChatMessageWidget` (`chat_bubble.py`): Distinct user, assistant, and error cards with token streaming append support.
+  - `VoiceIndicatorWidget` (`voice_indicator.py`): Dynamic status pill reflecting real-time voice state machine transitions.
+  - `ActivityBar` (`activity_bar.py`): Non-intrusive status indicator displaying background operations (web search, screen vision, memory).
+  - `PlanningProgressWidget` (`planning_view.py`): Structured progress widget showing multi-step plan objectives, individual steps with live status icons, and user cancellation.
+- [x] **Modal Dialogs (`src/ui/desktop/dialogs/`)**:
+  - `PermissionDialog` (`permission_dialog.py`): Confirmation prompt for privileged actions with user-readable parameter formatting, defaulting focus to Cancel for safety.
+  - `MemoryDialog` (`memory_dialog.py`): Modern memory manager card view for browsing, searching, and deleting saved user facts and preferences.
+  - `SettingsDialog` (`settings_dialog.py`): Tabbed configuration window (General, Voice, AI, Tools, Memory, Planning) with masked secret inputs and numeric/safety validation.
+- [x] **Error Sanitization & Theming (`src/ui/desktop/errors.py`, `src/ui/desktop/theme.py`)**:
+  - Clean dark theme constants (`BG_MAIN`, `ACCENT_PRIMARY`, typography, dimensions).
+  - `format_user_error`: Sanitizes internal exceptions into friendly guidance without leaking stack traces, internal paths, or API keys.
+- [x] **Testing & Verification**:
+  - 17 unit tests in `tests/unit/test_desktop_app.py` passing cleanly.
+  - 4 end-to-end integration tests in `tests/integration/test_desktop_app_e2e.py` passing cleanly.
+  - Complete regression suite passing: **488 passed, 1 skipped, 0 failed**.
+  - Manual verification script (`scripts/test_desktop_app.py`) with all 14 scenarios passing.
 
 ---
 

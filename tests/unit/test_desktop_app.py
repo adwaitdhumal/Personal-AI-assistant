@@ -1,0 +1,344 @@
+"""Unit tests for the M10 Desktop Application subsystem."""
+
+from __future__ import annotations
+
+import asyncio
+import datetime
+import tkinter as tk
+from unittest.mock import AsyncMock, MagicMock, patch
+import pytest
+
+from src.agent.orchestrator.orchestrator import AgentOrchestrator
+from src.config.settings import AppSettings
+from src.memory.models import Memory, MemoryCategory, MemorySource
+from src.planning.models import Plan, PlanResult, PlanStatus, PlanStep, StepStatus
+from src.ui.desktop.app import DesktopApp
+from src.ui.desktop.async_bridge import AsyncBridge
+from src.ui.desktop.components.activity_bar import ActivityBar
+from src.ui.desktop.components.chat_bubble import ChatMessageWidget
+from src.ui.desktop.components.planning_view import PlanningProgressWidget
+from src.ui.desktop.components.voice_indicator import VoiceIndicatorWidget
+from src.ui.desktop.dialogs.memory_dialog import MemoryDialog
+from src.ui.desktop.dialogs.permission_dialog import PermissionDialog, format_action_description
+from src.ui.desktop.dialogs.settings_dialog import SettingsDialog
+from src.ui.desktop.errors import format_user_error
+from src.ui.desktop.main_window import MainWindow
+from src.ui.desktop.theme import (
+    ACCENT_PRIMARY,
+    BG_MAIN,
+    STATUS_ERROR,
+    STATUS_IDLE,
+    STATUS_LISTENING,
+    STATUS_PROCESSING,
+    STATUS_SPEAKING,
+)
+from src.ui.desktop.tray import SystemTrayManager, create_default_tray_image
+from src.voice.service.state_machine import VoiceState, VoiceStateMachine
+from src.voice.service.voice_assistant import VoiceAssistant
+
+
+@pytest.fixture
+def tk_root():
+    """Create a headless Tk root for widget testing."""
+    root = tk.Tk()
+    root.withdraw()
+    yield root
+    try:
+        root.destroy()
+    except Exception:
+        pass
+
+
+class TestThemeAndErrors:
+    """Tests for visual theme and centralized error translation."""
+
+    def test_theme_constants(self) -> None:
+        assert BG_MAIN.startswith("#")
+        assert ACCENT_PRIMARY.startswith("#")
+
+    def test_error_formatting(self) -> None:
+        assert "permission was denied" in format_user_error(PermissionError("permission denied"))
+        assert "sensitive information" in format_user_error("secret detected in input")
+        assert "API key in Settings" in format_user_error("Invalid API key provided")
+        assert "microphone" in format_user_error("Failed to access audio device")
+        assert "transcribe" in format_user_error("speech-to-text failed")
+        assert "Screen analysis" in format_user_error("vision provider unavailable")
+        assert "circular dependency" in format_user_error("circular dependency detected")
+        assert "timed out" in format_user_error(asyncio.TimeoutError())
+        assert format_user_error(None) == "An unexpected error occurred. Please try again."
+
+
+class TestAsyncBridge:
+    """Tests for thread-safe asynchronous execution."""
+
+    def test_bridge_lifecycle_and_execution(self) -> None:
+        bridge = AsyncBridge()
+        assert not bridge.is_running
+
+        bridge.start()
+        assert bridge.is_running
+        assert bridge.loop is not None
+
+        result_box = []
+        done_event = asyncio.Event()
+
+        async def _sample_coro() -> str:
+            return "sample_output"
+
+        def _on_success(res: str) -> None:
+            result_box.append(res)
+
+        bridge.run_coroutine(_sample_coro(), on_success=_on_success)
+
+        # Allow worker thread to execute
+        import time
+        time.sleep(0.1)
+
+        assert result_box == ["sample_output"]
+        bridge.stop()
+        assert not bridge.is_running
+
+    def test_bridge_error_handling(self) -> None:
+        bridge = AsyncBridge()
+        bridge.start()
+
+        error_box = []
+
+        async def _failing_coro():
+            raise ValueError("Intentional async failure")
+
+        def _on_error(exc: BaseException) -> None:
+            error_box.append(exc)
+
+        bridge.run_coroutine(_failing_coro(), on_error=_on_error)
+
+        import time
+        time.sleep(0.1)
+
+        assert len(error_box) == 1
+        assert isinstance(error_box[0], ValueError)
+        bridge.stop()
+
+
+class TestSystemTrayManager:
+    """Tests for system tray integration."""
+
+    def test_tray_icon_generation(self) -> None:
+        img_idle = create_default_tray_image(size=32, is_listening=False)
+        assert img_idle.size == (32, 32)
+
+        img_listening = create_default_tray_image(size=32, is_listening=True)
+        assert img_listening.size == (32, 32)
+
+    def test_tray_manager_headless(self) -> None:
+        on_open = MagicMock()
+        on_toggle = MagicMock()
+        on_settings = MagicMock()
+        on_quit = MagicMock()
+
+        tray = SystemTrayManager(
+            on_open=on_open,
+            on_toggle_voice=on_toggle,
+            on_settings=on_settings,
+            on_quit=on_quit,
+            headless=True,
+        )
+
+        tray.start()
+        tray.set_listening_state(True)
+        tray.set_listening_state(False)
+
+        # Direct callback triggers
+        tray._handle_open()
+        on_open.assert_called_once()
+
+        tray._handle_toggle_voice()
+        on_toggle.assert_called_once()
+
+        tray._handle_settings()
+        on_settings.assert_called_once()
+
+        tray._handle_quit()
+        on_quit.assert_called_once()
+
+        tray.stop()
+        assert not tray.is_running
+
+
+class TestWidgets:
+    """Tests for reusable visual components."""
+
+    def test_voice_indicator_widget(self, tk_root) -> None:
+        indicator = VoiceIndicatorWidget(tk_root)
+        assert indicator.current_state == VoiceState.IDLE
+
+        indicator.set_state(VoiceState.LISTENING_FOR_COMMAND)
+        assert indicator.current_state == VoiceState.LISTENING_FOR_COMMAND
+
+        indicator.set_state(VoiceState.PROCESSING)
+        assert indicator.current_state == VoiceState.PROCESSING
+
+        indicator.set_state(VoiceState.ERROR)
+        assert indicator.current_state == VoiceState.ERROR
+
+    def test_activity_bar_widget(self, tk_root) -> None:
+        bar = ActivityBar(tk_root)
+        assert not bar.is_active
+
+        bar.show_activity("Searching the web…")
+        assert bar.is_active
+
+        bar.clear()
+        assert not bar.is_active
+
+    def test_chat_bubble_widget(self, tk_root) -> None:
+        bubble = ChatMessageWidget(tk_root, sender="user", initial_text="Hello")
+        assert bubble.content == "Hello"
+
+        bubble_asst = ChatMessageWidget(tk_root, sender="assistant", initial_text="Hi")
+        bubble_asst.append_text(" there!")
+        assert bubble_asst.content == "Hi there!"
+
+        bubble_err = ChatMessageWidget(tk_root, sender="error", initial_text="Error message")
+        assert bubble_err.content == "Error message"
+
+    def test_planning_progress_widget(self, tk_root) -> None:
+        on_cancel = MagicMock()
+        widget = PlanningProgressWidget(tk_root, on_cancel=on_cancel)
+
+        plan = Plan(
+            objective="Multi-step test",
+            steps=[
+                PlanStep(step_id="s1", description="Step 1", tool_name="tool_1"),
+                PlanStep(step_id="s2", description="Step 2", tool_name="tool_2", dependencies=["s1"]),
+            ],
+        )
+
+        widget.show_plan(plan)
+        widget.update_step_status("s1", StepStatus.RUNNING)
+        widget.update_step_status("s1", StepStatus.COMPLETED)
+
+        widget._handle_cancel()
+        on_cancel.assert_called_once()
+
+        widget.dismiss()
+
+
+class TestDialogs:
+    """Tests for dialog windows."""
+
+    def test_format_action_description(self) -> None:
+        assert "40%" in format_action_description("manage_volume", {"action": "set", "level": 40})
+        assert "Remember note" in format_action_description("remember", {"key": "pref", "content": "text"})
+        assert "CLEAR ALL" in format_action_description("clear_memory", {})
+        assert "screen display" in format_action_description("screen_vision", {"instruction": "find button"})
+
+    def test_permission_dialog_approval(self, tk_root) -> None:
+        on_decision = MagicMock()
+        dialog = PermissionDialog(
+            parent=tk_root,
+            tool_name="manage_volume",
+            arguments={"action": "set", "level": 40},
+            on_decision=on_decision,
+        )
+
+        dialog._handle_allow()
+        on_decision.assert_called_once_with(True)
+
+    def test_permission_dialog_denial(self, tk_root) -> None:
+        on_decision = MagicMock()
+        dialog = PermissionDialog(
+            parent=tk_root,
+            tool_name="clear_memory",
+            arguments={},
+            on_decision=on_decision,
+        )
+
+        dialog._handle_cancel()
+        on_decision.assert_called_once_with(False)
+
+    def test_memory_dialog(self, tk_root) -> None:
+        mem = Memory(
+            id="mem_1",
+            category=MemoryCategory.PREFERENCE,
+            key="test_key",
+            content="Concise responses preferred",
+            source=MemorySource.USER_EXPLICIT,
+        )
+
+        mock_service = MagicMock()
+        mock_service.list_memories = AsyncMock(return_value=[mem])
+        mock_service.search_memories = AsyncMock(return_value=[])
+        mock_service.delete_memory = AsyncMock(return_value=True)
+
+        dialog = MemoryDialog(
+            parent=tk_root,
+            memory_service=mock_service,
+        )
+        assert dialog is not None
+        dialog.destroy()
+
+    def test_settings_dialog_validation(self, tk_root) -> None:
+        settings = AppSettings()
+        dialog = SettingsDialog(parent=tk_root, settings=settings)
+
+        # Valid setting
+        dialog._vars["planning_max_steps"].set("5")
+        dialog._vars["planning_timeout_seconds"].set("60")
+        dialog._vars["wake_word_sensitivity"].set("0.5")
+
+        with patch("tkinter.messagebox.showinfo"):
+            dialog._handle_save()
+
+
+class TestMainWindowAndApp:
+    """Tests for MainWindow and DesktopApp coordination."""
+
+    def test_main_window_headless(self) -> None:
+        on_send = MagicMock()
+        window = MainWindow(on_send_message=on_send, headless=True)
+
+        window.entry.insert(0, "Test prompt")
+        window._handle_send()
+        on_send.assert_called_once_with("Test prompt")
+
+        window.set_voice_state(VoiceState.LISTENING_FOR_COMMAND)
+        assert window._is_voice_listening
+
+        window.add_message("assistant", "Response text")
+        window.start_streaming_message()
+        window.stream_token("Chunk 1")
+        window.finish_streaming()
+
+        window.destroy()
+
+    def test_desktop_app_lifecycle(self) -> None:
+        settings = AppSettings()
+        mock_orchestrator = MagicMock(spec=AgentOrchestrator)
+        mock_sm = VoiceStateMachine()
+        mock_voice = MagicMock(spec=VoiceAssistant)
+        mock_voice.state_machine = mock_sm
+        mock_voice.state = VoiceState.IDLE
+        mock_voice.wake_detector = None
+
+        app = DesktopApp(
+            settings=settings,
+            orchestrator=mock_orchestrator,
+            voice_assistant=mock_voice,
+            headless=True,
+        )
+
+        app.start()
+        assert app.is_running
+        assert app.window is not None
+
+        # Voice state propagation
+        mock_sm.transition_to(VoiceState.LISTENING_FOR_COMMAND, reason="test")
+
+        # Window visibility
+        app.hide_window()
+        app.show_window()
+
+        # Shutdown
+        app.shutdown()
+        assert not app.is_running
