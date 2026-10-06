@@ -19,8 +19,37 @@ Tracking project milestones, progress, and deliverable verification for the Pers
 | **M8** | Persistent Memory & Context Management | ✅ Complete | 2026-10-06 |
 | **M9** | Advanced Agent / Planning | ✅ Complete | 2026-10-07 |
 | **M10** | Desktop GUI / Systems Polish | ✅ Complete | 2026-10-07 |
+| **M11** | Production Packaging & Release | 🔵 In Progress (Phase 1 Complete) | 2026-10-07 |
 
 > **Roadmap Note**: Retrieval-Augmented Generation (RAG) has been permanently deferred as an optional post-M10 capability per architectural steering.
+
+---
+
+## M11 Deliverables Checklist (Production Packaging & Release)
+
+- [x] **Phase 1: Repository Audit & Release Architecture (`docs/M11_RELEASE_AUDIT.md`)**:
+  - Comprehensive 24-section audit covering project structure, entry points, dependencies, and native DLLs.
+  - Packaging evaluation and architectural decision: PyInstaller `--onedir` bundle + Inno Setup Windows installer.
+  - Resource and frozen path resolution strategy (`sys._MEIPASS` vs `%LOCALAPPDATA%`).
+  - Separation of secrets, user settings, and immutable application defaults.
+  - Centralized Windows AppData storage strategy for persistent SQLite database and rotating logs.
+  - Static security audit confirming zero `eval`, `exec`, `os.system`, or `shell=True` vulnerabilities.
+  - Architecture Decision Record documented in ADR-034.
+- [ ] **Phase 2: Packaging Preparation & Core Plumbing**:
+  - Add `pystray` to `pyproject.toml` runtime dependencies.
+  - Implement `src/__version__.py` canonical version single source of truth.
+  - Implement `src/utils/paths.py` path resolution layer for AppData and frozen bundles.
+  - Update `src/config/logging.py` with `RotatingFileHandler` writing to `%LOCALAPPDATA%\PersonalAI\logs\app.log`.
+  - Update `src/config/settings.py` to resolve default database path to `%LOCALAPPDATA%\PersonalAI\data\memory.db`.
+  - Implement canonical entrypoint `src/__main__.py` and `src/main.py` with `--health-check` flag.
+- [ ] **Phase 3: PyInstaller Specification & Bundle Verification**:
+  - Author `packaging/PersonalAI.spec` with explicit hidden imports, asset collection, and windowed mode.
+  - Generate application icon assets (`assets/icons/app.ico`).
+  - Compile directory bundle `dist/PersonalAI/` and verify with `--health-check`.
+- [ ] **Phase 4: Windows Installer & Final Release Verification**:
+  - Author `packaging/installer.iss` for Inno Setup 6.
+  - Verify standalone execution, memory persistence, log rotation, and graceful shutdown.
+  - Final documentation update and release tagging.
 
 ---
 
