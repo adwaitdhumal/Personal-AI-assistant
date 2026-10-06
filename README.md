@@ -6,7 +6,7 @@ A production-quality, milestone-driven AI desktop assistant for Windows. Designe
 
 ## Current Status
 
-**M6 — Wake Word / Hands-Free Activation: Complete (✅)**
+**M7 — Screen Vision: Complete (✅)**
 
 The core project supports:
 - **Conversation & Orchestration (M1)**: Multi-turn dialogue, context sliding-window pruning, and OpenAI provider integration.
@@ -15,6 +15,7 @@ The core project supports:
 - **Controlled PC Actions & Windows Integration (M4)**: Safe URL navigation (`open_url`), approved folder opening (`open_folder`), system media playback control (`control_media`), audio volume query and confirmation-gated adjustment (`manage_volume`), bounded in-memory screenshot capture (`capture_screenshot`), and active window inspection (`get_active_window`).
 - **Web Intelligence (M5)**: Pluggable, async-first web search abstraction (`WebSearchProvider`), zero-credential public search (`DuckDuckGoSearchProvider`), API-keyed search (`TavilySearchProvider`), deterministic test provider (`MockWebSearchProvider`), and explicit typed tool (`WebSearchTool`).
 - **Wake Word & Hands-Free Activation (M6)**: Local ONNX-based wake word engine (`WakeWordDetector`), privacy-first passive frame processing, explicit `VoiceStateMachine`, one-shot utterance support ("Hey Addy, open Chrome"), self-activation prevention with post-speech cooldown timer, and full preservation of the ToolRegistry / PermissionManager / ToolExecutor security boundary.
+- **Screen Vision & Understanding (M7)**: On-demand screen understanding (`screen_vision`), volatile in-memory processing, automated aspect-ratio preserving downsampling (max 1920x1080), multimodal analysis (`OpenAIVisionProvider` GPT-4o with structured JSON schema outputs, `MockVisionProvider`), strict human-in-the-loop permission policy (`CONFIRMATION_REQUIRED`), and zero continuous background surveillance.
 
 ---
 
@@ -29,6 +30,13 @@ The core project supports:
   - High-accuracy Speech-to-Text (STT) and low-latency Text-to-Speech (TTS) with local Windows SAPI fallback.
   - **Ambient Activation UI Overlay**: Windows DWM borderless transparent glowing edge overlay with 100% click-through center. Underneath applications (such as Brave browser or IDEs) retain full keyboard and mouse interactivity without focus loss.
   - Decoupled `ActivationUIController` observer mapping state machine transitions to visual edge animations (`ACTIVATING`, `LISTENING`, `PROCESSING`, `SPEAKING`, `ERROR`, `HIDDEN`).
+- **Screen Vision & Understanding (M7)**:
+  - `screen_vision`: On-demand structured visual screen understanding answering user queries ("What error is on my screen?", "Read the text on screen", "What app is open?").
+  - Strictly on-demand execution: Zero background video recording, streaming, or daemons.
+  - In-memory volatile processing: Zero unencrypted image files written to disk.
+  - Aspect-ratio preserving Lanczos downsampling (max 1920x1080) for optimal latency and token consumption.
+  - Privacy logging suppression: Raw image bytes, base64 strings, and OCR dumps are masked in all logs.
+  - Human confirmation boundary: Enforced `CONFIRMATION_REQUIRED` permission tier; unauthorized calls terminate before screen capture.
 - **Safe Tool Execution & Controlled PC Actions**:
   - `get_system_info`: Real-time CPU, RAM, disk, and Windows OS metrics.
   - `open_application`: Safe launching of approved desktop applications (Chrome, Notepad, VS Code, Calc, Explorer) via strict whitelist without shell execution.

@@ -149,6 +149,25 @@ class WakeWordSettings(BaseSettings):
     command_timeout: float = Field(default=5.0, ge=1.0, le=30.0)
 
 
+class VisionSettings(BaseSettings):
+    """Screen vision analysis configuration (M7)."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="VISION_",
+        frozen=True,
+    )
+
+    provider: str = "mock"  # "mock", "openai"
+    model: str = "gpt-4o"
+    api_key: str = ""
+    base_url: str | None = None
+    timeout: float = Field(default=30.0, ge=1.0, le=300.0)
+    max_width: int = Field(default=1920, ge=320, le=7680)
+    max_height: int = Field(default=1080, ge=240, le=4320)
+    max_image_size_bytes: int = Field(default=10 * 1024 * 1024, ge=1024)
+    detail: str = "auto"  # "auto", "low", "high"
+
+
 class AppSettings(BaseSettings):
     """Root application settings.
 
@@ -176,6 +195,7 @@ class AppSettings(BaseSettings):
     audio: AudioSettings = Field(default_factory=AudioSettings)
     search: WebSearchSettings = Field(default_factory=WebSearchSettings)
     wake_word: WakeWordSettings = Field(default_factory=WakeWordSettings)
+    vision: VisionSettings = Field(default_factory=VisionSettings)
 
     @field_validator("app_env", mode="before")
     @classmethod

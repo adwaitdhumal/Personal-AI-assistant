@@ -624,6 +624,49 @@ We redesigned the ambient renderer around **Pure 2D Floating Organic Light Cloud
 - **Positive**: Authentically achieves soft, organic, floating Siri-style ambient light without any rectangular border appearance; breaks all geometric symmetries; preserves click-through desktop interactivity.
 - **Negative**: Win32 GDI/DWM specific; headless fallback mode utilized for automated CI pipelines.
 
+---
+
+## ADR-030: Screen Vision and Understanding Architecture (M7)
+
+### Status
+Accepted
+
+### Context
+Users require the assistant to answer questions about the active monitor display (e.g., "What error is on my screen?", "What app is open?", "Read the text on screen", "What does this button do?").
+Providing an AI assistant with visual screen access presents significant privacy, security, and performance challenges:
+1. **Privacy & Continuous Surveillance Risk**: Continuous background video recording, passive frame capture, or silent streaming violates user privacy and creates unacceptable surveillance risks.
+2. **Data Leakage Risk**: Screen pixels, raw base64 image strings, and OCR-extracted sensitive information must never be dumped into application logs, console stdout, or telemetry files.
+3. **Execution Safety & Autonomy Limits**: Screen understanding must be strictly informational. It must not grant autonomous GUI control, mouse clicking, keyboard automation, or desktop manipulation without explicit authorization.
+4. **Bandwidth and Latency**: Full 4K/multi-monitor uncompressed screenshots are massive (tens of megabytes). Transmitting raw uncompressed frames to vision models incurs high latency, bandwidth consumption, and provider token costs.
+
+### Decision
+We implement a strictly bounded, privacy-first Screen Vision subsystem:
+1. **On-Demand Explicit Trigger Only**:
+   - Zero continuous background recording, streaming, or daemons.
+   - Capture occurs solely when the user explicitly requests screen understanding or an authorized agent workflow invokes the `screen_vision` tool.
+2. **Strict Permission Tier (`CONFIRMATION_REQUIRED`)**:
+   - `screen_vision` is assigned `PermissionTier.CONFIRMATION_REQUIRED`.
+   - If confirmation is denied, tool execution aborts immediately *before* invoking the capture provider or reading display pixels.
+   - The permission policy exempts `screen_vision` natural-language instructions from shell injection checks to avoid false-positive rejections when users ask about code or terminal characters (`$`, `&`, `<`, `>`).
+3. **In-Memory Volatile Processing**:
+   - Screenshots are captured in memory as byte buffers using `mss` (with PIL fallback).
+   - Zero temporary image files or unencrypted snapshots are written to the local disk.
+   - High-resolution frames are automatically downscaled (Lanczos filter, max 1920x1080) preserving aspect ratio to optimize tokens and latency.
+4. **Privacy Logging Safeguards**:
+   - `Screenshot` implements a custom `__repr__` and `__str__` returning metadata only (`<Screenshot width=... height=... bytes=...>`), strictly suppressing raw image bytes and base64 strings from structured logs.
+5. **Provider Abstraction (`ScreenCaptureProvider` & `VisionProvider`)**:
+   - Protocol-based interfaces decouple physical capture from vision intelligence.
+   - `MssScreenCaptureProvider`: High-performance local desktop capture via Python MSS.
+   - `MockScreenCaptureProvider`: Deterministic synthetic PNG test frame generation.
+   - `OpenAIVisionProvider`: Multimodal GPT-4o analysis via OpenAI structured schema outputs (`answer`, `detected_text`, `objects`, `applications`, `confidence`).
+   - `MockVisionProvider`: Keyword-sensitive offline analysis for unit testing and CI without API keys.
+6. **No Automation Scope**:
+   - M7 strictly covers screen perception and visual understanding. Computer automation (clicking, typing, dragging) and visual RAG are explicitly deferred to future milestones.
+
+### Consequences
+- **Positive**: Strict user privacy and transparency; zero disk persistence; robust protection against accidental log leakage; reliable offline testability; structured vision outputs for the agent orchestrator.
+- **Negative**: Vision analysis of complex screen layouts requires an external multimodal vision model (e.g., GPT-4o) and network connectivity when running in live mode.
+
 
 
 

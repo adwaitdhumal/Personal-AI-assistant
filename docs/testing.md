@@ -76,6 +76,9 @@ tests/
 | **M3** (Tool Execution & PC Control) | 215 | 1 | ✅ 215 passed, 1 skipped, 0 failed |
 | **M4** (Controlled Actions & Windows) | 262 | 1 | ✅ 262 passed, 1 skipped, 0 failed |
 | **M5** (Web Intelligence) | 304 | 1 | ✅ 304 passed, 1 skipped, 0 failed |
+| **M6** (Hands-Free Voice & Wake Word) | 344 | 1 | ✅ 344 passed, 1 skipped, 0 failed |
+| **M6.1 + M6.2** (Local Wake & Ambient UI) | 364 | 1 | ✅ 364 passed, 1 skipped, 0 failed |
+| **M7** (Screen Vision & Understanding) | 399 | 1 | ✅ 399 passed, 1 skipped, 0 failed |
 
 *(Note: The 1 skipped test is `tests/integration/test_assistant_e2e.py::test_live_openai_provider`, which conditionally executes only when a live `LLM_API_KEY` is present in the environment)*
 
@@ -88,9 +91,9 @@ Execute the full test suite from the repository root:
 pytest
 ```
 
-Run only M5 web search tests:
+Run M7 screen vision tests:
 ```powershell
-pytest tests/unit/test_search* tests/unit/test_web_search*
+pytest tests/unit/test_screen_vision.py tests/integration/test_screen_vision_e2e.py
 ```
 
 Run integration tests:
@@ -102,4 +105,6 @@ Run manual verification scripts:
 ```powershell
 python scripts/test_tools.py
 python scripts/test_web_search.py
+python scripts/test_wake_word.py
+python scripts/test_screen_vision.py
 ```

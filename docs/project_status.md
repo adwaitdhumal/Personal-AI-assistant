@@ -15,12 +15,47 @@ Tracking project milestones, progress, and deliverable verification for the Pers
 | **M4** | Controlled PC Actions & Windows Integration | ✅ Complete | 2026-10-05 |
 | **M5** | Web Intelligence | ✅ Complete | 2026-10-05 |
 | **M6** | Wake Word / Hands-Free Activation | ✅ Complete | 2026-10-05 |
-| **M7** | Screen Vision | ⬜ Not Started | Pending |
+| **M7** | Screen Vision | ✅ Complete | 2026-10-06 |
 | **M8** | Persistent Memory & Context Management | ⬜ Not Started | Pending |
 | **M9** | Advanced Agent / Planning | ⬜ Not Started | Pending |
 | **M10** | Desktop GUI / Systems Polish | ⬜ Not Started | Pending |
 
 > **Roadmap Note**: Retrieval-Augmented Generation (RAG) has been permanently deferred as an optional post-M10 capability per architectural steering.
+
+---
+
+## M7 Deliverables Checklist (Screen Vision & Understanding)
+
+All milestone deliverables for M7 have been completed and verified:
+
+- [x] **Vision Models & Domain Types (`src/vision/models.py`)**:
+  - `Screenshot`: In-memory image bytes, dimensions, monitor identifier, UTC timestamp, format helpers (`to_base64()`, `to_data_url()`, `to_pil_image()`), and privacy-safe `__repr__` / `__str__` suppressing raw bytes.
+  - `VisionRequest`: Validated natural-language instruction (<=1000 chars), optional monitor ID, and bounding crop parameters.
+  - `VisionResponse`: Structured understanding (`answer`, `detected_text`, `objects`, `applications`, `confidence`, `metadata`).
+- [x] **Exception Hierarchy (`src/vision/exceptions.py`)**:
+  - Rooted in `VisionError`: `ScreenCaptureError`, `ScreenCapturePermissionError`, `InvalidMonitorError`, `VisionProviderError`, `VisionProviderTimeoutError`, `VisionProviderConfigurationError`, `VisionProviderRateLimitError`, `VisionAnalysisError`.
+- [x] **Protocols (`src/vision/protocols.py`)**:
+  - `@runtime_checkable` `ScreenCaptureProvider`: `capture_screen(monitor)`, `list_monitors()`.
+  - `@runtime_checkable` `VisionProvider`: `analyze_screenshot(screenshot, request)`.
+- [x] **Screen Capture Providers (`src/vision/capture.py`)**:
+  - `MssScreenCaptureProvider`: High-performance local display capture using `mss` (with PIL fallback). Offloaded to worker thread via `asyncio.to_thread`. Automatically downsamples high-resolution screens (Lanczos, max 1920x1080) preserving aspect ratio.
+  - `MockScreenCaptureProvider`: Deterministic synthetic PNG generation for offline testing.
+- [x] **Vision Providers (`src/vision/providers/`)**:
+  - `MockVisionProvider`: Keyword-sensitive offline analysis (error messages, open applications, text reading, buttons) and simulated error/timeout injection.
+  - `OpenAIVisionProvider`: Multimodal GPT-4o integration using OpenAI structured outputs with JSON schema enforcement.
+  - `create_vision_provider`: Factory instantiating providers based on `VisionSettings`.
+- [x] **Screen Vision Service (`src/vision/service.py`)**:
+  - `ScreenVisionService`: Coordinates capture and vision provider pipelines on explicit demand.
+- [x] **Tool & Permission Integration (`src/tools/screen_vision.py`, `src/tools/permissions/policy.py`)**:
+  - `ScreenVisionTool`: Native tool adhering to `BaseTool` with `confirmation_required` tier. Validates instruction length and monitor IDs. Returns structured `ToolResult(result_data={...})`.
+  - `PermissionPolicy`: Configured with `CONFIRMATION_REQUIRED` for `screen_vision`. Natural language instructions exempted from shell injection syntax patterns. Disallowed calls terminate immediately before invoking screen capture.
+  - Registered in default Windows tool registry (`src/tools/windows/__init__.py`).
+- [x] **Configuration (`src/config/settings.py`, `.env.example`)**:
+  - Added `VisionSettings` (`VISION_PROVIDER`, `VISION_MODEL`, `VISION_API_KEY`, `VISION_TIMEOUT`, `VISION_MAX_WIDTH`, `VISION_MAX_HEIGHT`, `VISION_DETAIL`).
+- [x] **Testing & Verification**:
+  - 33 unit tests (`tests/unit/test_screen_vision.py`) and 2 integration tests (`tests/integration/test_screen_vision_e2e.py`).
+  - Full regression suite passing: **399 passed, 1 skipped, 0 failed**.
+  - Manual verification script (`scripts/test_screen_vision.py`) with honest reporting (`[MOCK]`, `[REAL OPENAI]`, or `[BLOCKED BY CONFIGURATION]`).
 
 ---
 
@@ -48,16 +83,11 @@ All milestone deliverables for M6 have been completed and verified:
   - Comprehensive guide documenting the synthetic audio dataset training and ONNX export pipeline for custom "Hey Addy" models.
   - Transparent error handling: `OpenWakeWordDetector` strictly raises `WakeWordConfigError` when a custom phrase lacks a valid `.onnx` model file, avoiding fake detection.
 - [x] **Ambient Activation UI Overlay (M6.2 - `src/ui/`)**:
-  - `OverlayVisualState` (`HIDDEN`, `ACTIVATING`, `LISTENING`, `PROCESSING`, `SPEAKING`, `DEACTIVATING`, `ERROR`) & `OverlayConfig` (`src/ui/models.py`).
-  - `AmbientActivationOverlay` (`src/ui/activation_overlay.py`): Native Win32 DWM 32-bit per-pixel alpha layered window (`UpdateLayeredWindow`, `ULW_ALPHA`, `AC_SRC_ALPHA`) with pure 2D organic floating light clouds on an inward rounded track.
-  - **Inward Peak Luminance Profile**: Visual energy peak floats inside the display ($d_{\text{inward}} \approx 42\text{px}$ downscaled), diffusing softly toward the bezel ($\le 0.4$) and center, eliminating hard border strips.
-  - **Rounded Track Geometry ($r_{\text{corner}} = 50\text{px}$)**: Eliminates 90-degree corners and linear edge piecewise seams; dynamic orientation $(\sigma_x, \sigma_y)$ follows track tangent.
-  - **Wide Dark Gaps & Simultaneous Multi-Color Palette**: 4 drifting clouds leave $>55\%$ perimeter dark; simultaneous Magenta, Cyan, Violet, and Blue active in all states; asynchronous speech cadence in `SPEAKING`.
-  - **Button-Origin 4-Phase Activation**: Phase A bloom -> Phase B expanding wavefront -> Phase C ignition -> Phase D ambient takeover.
-  - **Hardware Upscaling Pipeline**: $512 \times 288$ NumPy calculation buffer + GDI `StretchBlt(HALFTONE)` hardware upscaling, rendering at 65+ FPS with $<8\%$ CPU. Full click-through center (`WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`). Headless fallback for CI.
-  - `ActivationUIController` (`src/ui/controller.py`): Decoupled observer mapping `VoiceStateMachine` events to overlay visual states, with origin coordinate tracking (`set_origin()`, `activate(origin_x, origin_y)`, `deactivate()`).
-- [x] **Automated Testing**: 57 unit and integration tests across M6, M6.1, and M6.2 (55 unit + 2 integration; 17 activation UI unit tests). Full regression suite passes cleanly: **364 passed, 1 skipped, 0 failed**.
-- [x] **Manual Verification Script (`scripts/test_wake_word.py`)**: Interactive CLI script supporting `--ui-test` standalone 5-phase Siri-style ambient demo, `--live` microphone listening, `--no-ui` console mode, and transparent mode reporting (`REAL LOCAL WAKE-WORD DETECTION`, `SIMULATION (Mock Detector)`, or `STATUS: BLOCKED BY MODEL AVAILABILITY`).
+  - `OverlayVisualState` & `OverlayConfig` (`src/ui/models.py`).
+  - `AmbientActivationOverlay` (`src/ui/activation_overlay.py`): Windows DWM layered transparent window (`WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`) with 30 FPS multi-layer edge glow canvas. Center is 100% transparent and click-through, preserving interaction with background apps (e.g. Brave browser). Headless mode supported for CI.
+  - `ActivationUIController` (`src/ui/controller.py`): Decoupled observer mapping `VoiceStateMachine` events to overlay visual states (`HIDDEN`, `ACTIVATING`, `LISTENING`, `PROCESSING`, `SPEAKING`, `ERROR`).
+- [x] **Automated Testing**: 53 unit and integration tests across M6, M6.1, and M6.2 (51 unit + 2 integration). Full regression suite passes cleanly: **360 passed, 1 skipped, 0 failed**.
+- [x] **Manual Verification Script (`scripts/test_wake_word.py`)**: Interactive CLI script supporting `--ui-test` standalone edge animation demo, `--live` microphone listening, `--no-ui` console mode, and transparent mode reporting (`REAL LOCAL WAKE-WORD DETECTION`, `SIMULATION (Mock Detector)`, or `STATUS: BLOCKED BY MODEL AVAILABILITY`).
 
 All milestone deliverables for M5 have been completed and verified:
 

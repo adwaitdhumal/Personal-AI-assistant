@@ -256,6 +256,43 @@ AmbientActivationOverlay (Renderer)
 
 ---
 
+## Screen Vision & Understanding Subsystem (M7)
+
+The Screen Vision subsystem enables on-demand visual screen comprehension with strict security and privacy boundaries:
+
+```text
+User Request ("What error is on my screen?")
+         ↓
+  Voice / Text UI
+         ↓
+  AgentOrchestrator
+         ↓
+  Tool Selection (`screen_vision`)
+         ↓
+  PermissionPolicy (CONFIRMATION_REQUIRED tier)
+   ├── Granted ────────┐
+   └── Denied ──┐      │
+                │      ↓
+                │  ScreenVisionService
+                │      ↓
+                │  ScreenCaptureProvider (MSS in-memory capture)
+                │      ↓ (Aspect-ratio preserving Lanczos downsample)
+                │  VisionProvider (OpenAI GPT-4o / Mock)
+                │      ↓
+                │  Structured VisionResponse
+                │      ↓
+                └─► ToolResult returned to AgentOrchestrator
+```
+
+### Privacy & Security Guarantees
+1. **Zero Passive Capture**: Screen grabbing is strictly on-demand. No background recording, periodic polling, or video streaming.
+2. **Volatile In-Memory Only**: Screenshots are stored purely as volatile byte arrays in memory. Zero unencrypted frames are written to disk.
+3. **Log Sanitization**: Raw pixels and base64 payloads are completely excluded from logs, representations (`__repr__`), and traces.
+4. **Human-in-the-Loop Confirmation**: Permission tier is enforced as `CONFIRMATION_REQUIRED`. Disallowed calls terminate immediately before screen capture.
+5. **No Automation Scope**: Strictly perceptual understanding; no autonomous GUI clicking or typing.
+
+---
+
 ## Technology Stack
 
 - **Language Runtime**: Python 3.11+

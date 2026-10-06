@@ -61,6 +61,10 @@ class PermissionPolicy:
         if tool_name == "manage_volume" and arguments and arguments.get("action") == "set":
             return PermissionTier.CONFIRMATION_REQUIRED
 
+        # Screen vision always requires explicit user confirmation
+        if tool_name == "screen_vision":
+            return PermissionTier.CONFIRMATION_REQUIRED
+
         if reported_tier:
             try:
                 return PermissionTier(reported_tier)
@@ -79,8 +83,8 @@ class PermissionPolicy:
         Returns:
             (is_safe, failure_reason)
         """
-        # Web search queries are pure text queries for search engines, not shell commands.
-        skip_shell_patterns = tool_name in ("web_search",)
+        # Web search queries and screen vision prompts are natural-language instructions, not shell commands.
+        skip_shell_patterns = tool_name in ("web_search", "screen_vision")
 
         for key, val in arguments.items():
             if isinstance(val, str):
@@ -108,7 +112,7 @@ class PermissionPolicy:
                             if pattern.search(item):
                                 return False, f"List item in '{key}' contains prohibited pattern."
             elif isinstance(val, dict):
-                is_safe, reason = self.check_arguments_safety(val)
+                is_safe, reason = self.check_arguments_safety(val, tool_name=tool_name)
                 if not is_safe:
                     return False, reason
 
