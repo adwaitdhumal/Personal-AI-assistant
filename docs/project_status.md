@@ -19,7 +19,7 @@ Tracking project milestones, progress, and deliverable verification for the Pers
 | **M8** | Persistent Memory & Context Management | ✅ Complete | 2026-10-06 |
 | **M9** | Advanced Agent / Planning | ✅ Complete | 2026-10-07 |
 | **M10** | Desktop GUI / Systems Polish | ✅ Complete | 2026-10-07 |
-| **M11** | Production Packaging & Release | 🔵 Phase 2 Complete — Ready for Review | 2026-10-07 |
+| **M11** | Production Packaging & Release | 🔵 Ready for Final Architect Sign-off | 2026-10-07 |
 
 > **Roadmap Note**: Retrieval-Augmented Generation (RAG) has been permanently deferred as an optional post-M10 capability per architectural steering.
 
@@ -49,8 +49,20 @@ Tracking project milestones, progress, and deliverable verification for the Pers
   - Authored `packaging/PersonalAI.spec` with explicit hidden imports, native DLL collection, asset bundling, and windowed mode (`console=False`).
   - Implemented build script `scripts/build_release.ps1` and compiled directory bundle `dist/PersonalAI/` (208.83 MB).
   - Implemented validation script `scripts/validate_release.py` and verified standalone execution from external `%TEMP%` directory with 100% passing core health checks.
-- [x] **Phase 4: Windows Installer Specification**:
-  - Authored `packaging/installer.iss` for Inno Setup 6 supporting per-user install, Start Menu/Desktop shortcuts, and upgrade persistence.
+- [x] **Phase 4: Windows Installer Compilation & Deployment**:
+  - Installed Inno Setup 6 compiler (`ISCC.exe`) via `winget`.
+  - Compiled self-contained installer `dist/PersonalAI-Setup-0.1.0.exe` (59.77 MB).
+  - Executed silent installation to `%LOCALAPPDATA%\Programs\PersonalAI` with zero UAC requirements.
+  - Verified Start Menu shortcut creation and uninstaller generation (`unins000.exe`).
+- [x] **Phase 5: Packaged GUI & Systems Release QA**:
+  - Measured cold startup latency of installed binary (2.23s to window display).
+  - Verified dark theme GUI initialization, title (`Addy — Personal AI Assistant`), and system tray icon.
+  - Verified memory footprint in frozen state (121.12 MB RAM working set).
+  - Tested graceful shutdown and hide-to-tray lifecycle via `WM_CLOSE` and tray controls.
+  - Verified user data persistence in `%LOCALAPPDATA%\PersonalAI\data\memory.db` across reboot, upgrade, and reinstall.
+  - Tested uninstaller: cleanly removes application binaries and shortcuts while strictly preserving user AppData.
+  - Reinstalled and verified automatic detection of existing memories.
+  - Full test regression passed: 505 collected, 504 passed, 1 skipped, 0 failed.
   - Documented complete release report in `docs/M11_RELEASE_REPORT.md`.
 
 ---

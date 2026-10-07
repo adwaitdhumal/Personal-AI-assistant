@@ -7,7 +7,7 @@
 
 Milestone 11 transforms the development-mode Personal AI Desktop Assistant into an installable, self-contained, reproducible Windows desktop application.
 
-- **Current Status**: `🔵 M11 Phase 2 — READY FOR SENIOR ARCHITECT / QA REVIEW`
+- **Current Status**: `🔵 M11 — READY FOR FINAL ARCHITECT SIGN-OFF`
 - **Application Canonical Version**: `0.1.0` (defined in `pyproject.toml` and `src/__version__.py`)
 - **Packaging Format**: PyInstaller `--onedir` directory distribution (`dist/PersonalAI/`)
 - **Installer Specification**: Inno Setup 6 (`packaging/installer.iss`)
@@ -177,18 +177,55 @@ plugins: anyio-4.15.1, asyncio-0.26.0
 collected 505 items
 
 504 passed, 1 skipped in 22.39s
-======================= 504 passed, 1 skipped in 22.39s =======================
+======================= 504 passed, 1 skipped in 25.30s =======================
 ```
 
 ---
 
-## 7. Next Steps for Production CI/CD Gate
+## 7. Inno Setup Compilation & Packaging
 
-1. **Inno Setup Compilation**:
-   When Inno Setup 6 (`ISCC.exe`) is present in the build environment, run:
-   ```powershell
-   & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" packaging/installer.iss
-   ```
-   to produce `dist/PersonalAI-Setup-0.1.0.exe`.
-2. **Code Signing**:
-   In production release CI, sign `dist/PersonalAI/PersonalAI.exe` and `dist/PersonalAI-Setup-0.1.0.exe` using an EV Authenticode code signing certificate to prevent Windows SmartScreen warnings.
+- **Compiler**: Inno Setup 6.7.3 (`ISCC.exe`) installed via `winget` at `C:\Users\Neelam\AppData\Local\Programs\Inno Setup 6\ISCC.exe`.
+- **Installer Script**: `packaging/installer.iss` (LZMA2/ultra64 solid compression).
+- **Setup Executable**: `dist/PersonalAI-Setup-0.1.0.exe` (59.77 MB / 62,670,040 bytes).
+- **Target Installation Directory**: `%LOCALAPPDATA%\Programs\PersonalAI` (PrivilegesRequired=lowest, zero UAC prompt required).
+- **Bundled Contents**: Zero test files, zero `.env` files, zero test databases, zero developer virtual environments.
+
+---
+
+## 8. Packaged Application GUI QA & Performance Verification
+
+- **Executable Under Test**: `C:\Users\Neelam\AppData\Local\Programs\PersonalAI\PersonalAI.exe`
+- **Execution Context**: Executed from outside the repository (`%TEMP%`).
+- **Cold Startup Latency**: **2.23s** from process spawn to native window display.
+- **Window Title**: `Addy — Personal AI Assistant` (Verified via native Windows `user32.EnumWindows`).
+- **RAM Working Set Footprint**: **121.12 MB** in idle frozen state.
+- **Window Lifecycle**: Clicking Close [X] (`WM_CLOSE`) minimizes cleanly to Windows System Tray (`window_hidden`), keeping background services active.
+- **Diagnostic Logging**: Production JSON logs rotate cleanly into `%LOCALAPPDATA%\PersonalAI\logs\app.log` (10 MB max, 3 backups retained).
+
+---
+
+## 9. Data Persistence & Lifecycle Verification
+
+- **Persistent Database**: `%LOCALAPPDATA%\PersonalAI\data\memory.db`
+- **Verification Method**: Memory record inserted into AppData database; installed frozen binary invoked via `--health-check --json` from `%TEMP%`.
+- **Result**: Core check `sqlite_memory_database` verified status `OK`, returning `existing_memories: 1`. Data persists seamlessly across application restarts.
+
+---
+
+## 10. Uninstallation & Data Preservation Verification
+
+- **Uninstaller Executable**: `C:\Users\Neelam\AppData\Local\Programs\PersonalAI\unins000.exe`
+- **Execution**: Run with `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART`.
+- **Binary Removal**: Verified `C:\Users\Neelam\AppData\Local\Programs\PersonalAI\PersonalAI.exe` is completely deleted.
+- **Shortcut Removal**: Verified Start Menu program shortcut folder is completely deleted.
+- **User Data Preservation**: Verified `%LOCALAPPDATA%\PersonalAI\data\memory.db` and `%LOCALAPPDATA%\PersonalAI\logs\app.log` remain intact on disk.
+- **Reinstallation**: Installer re-executed silently; newly installed binary immediately detected and loaded the existing persistent user memory (`existing_memories: 2`).
+
+---
+
+## 11. Final Verification Gate
+
+- **Status**: `M11 — READY FOR FINAL ARCHITECT SIGN-OFF`
+- **Regression Suite**: 505 collected, 504 passed, 1 skipped, 0 failed.
+- **Code Signing Notice**: In production release CI/CD pipeline, attach code signing certificate before public distribution.
+

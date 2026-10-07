@@ -91,20 +91,27 @@ class DesktopApp:
 
         # 2. Orchestrator & Planning
         if not self.orchestrator:
-            from src.llm.factory import create_llm_provider
-            provider = create_llm_provider(self.settings.llm)
-            registry = create_default_windows_registry(memory_service=self.memory_service)
-            executor = ToolExecutor(registry=registry, permission_manager=PermissionManager())
+            try:
+                from src.llm.providers.factory import create_llm_provider
+                provider = create_llm_provider(self.settings.llm)
+                registry = create_default_windows_registry(memory_service=self.memory_service)
+                executor = ToolExecutor(registry=registry, permission_manager=PermissionManager())
 
-            if self.settings.planning.enabled and not self.planner:
-                self.planner = Planner(tool_executor=executor, provider=provider)
+                if self.settings.planning.enabled and not self.planner:
+                    self.planner = Planner(tool_executor=executor, provider=provider)
 
-            self.orchestrator = AgentOrchestrator(
-                provider=provider,
-                tool_executor=executor,
-                memory_service=self.memory_service,
-                planner=self.planner,
-            )
+                self.orchestrator = AgentOrchestrator(
+                    provider=provider,
+                    tool_executor=executor,
+                    memory_service=self.memory_service,
+                    planner=self.planner,
+                )
+            except Exception as exc:
+                logger.info(
+                    "orchestrator_init_deferred",
+                    reason=str(exc),
+                    message="LLM provider unconfigured or deferred; continuing until configured in Settings.",
+                )
 
         # 3. Voice Assistant (optional hardware capability)
         if not self.voice_assistant and self.orchestrator:
