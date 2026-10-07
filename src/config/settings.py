@@ -11,6 +11,7 @@ All settings are frozen (immutable) after construction.
 from __future__ import annotations
 
 import os
+import sys
 from enum import Enum
 from functools import lru_cache
 from typing import Literal
@@ -221,7 +222,13 @@ class AppSettings(BaseSettings):
 
     # --- Application ---
     app_name: str = "PersonalAIAssistant"
-    app_env: Environment = Environment.DEVELOPMENT
+    app_env: Environment = Field(
+        default_factory=lambda: (
+            Environment.PRODUCTION
+            if getattr(sys, "frozen", False)
+            else Environment.DEVELOPMENT
+        )
+    )
     app_debug: bool = False
 
     # --- Sub-settings (constructed from their own env prefixes) ---
