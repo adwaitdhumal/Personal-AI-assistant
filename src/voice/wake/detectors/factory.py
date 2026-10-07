@@ -39,6 +39,10 @@ def create_wake_word_detector(
     sensitivity = kwargs.get("sensitivity", settings.sensitivity)
     cooldown = kwargs.get("cooldown_seconds", settings.cooldown_seconds)
     model_path = kwargs.get("model_path", settings.model_path)
+    temporal_verification = kwargs.get(
+        "temporal_verification_frames",
+        getattr(settings, "temporal_verification_frames", 2),
+    )
 
     config = WakeWordConfig(
         phrase=phrase,
@@ -46,6 +50,7 @@ def create_wake_word_detector(
         cooldown_seconds=cooldown,
         model_path=model_path,
         enabled=settings.enabled,
+        temporal_verification_frames=temporal_verification,
     )
 
     forbid_mock = kwargs.get("forbid_mock", False)

@@ -32,6 +32,7 @@ class WakeWordConfig(BaseModel):
     chunk_size: int = Field(default=1280, ge=160, le=8000)  # ~80ms at 16kHz
     model_path: str | None = None
     enabled: bool = True
+    temporal_verification_frames: int = Field(default=1, ge=1, le=10)
 
 
 class WakeDetectionResult(BaseModel):

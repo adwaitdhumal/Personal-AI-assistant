@@ -148,6 +148,7 @@ class WakeWordSettings(BaseSettings):
     prompt_on_activation: bool = True
     activation_prompt_text: str = "Yes?"
     command_timeout: float = Field(default=5.0, ge=1.0, le=30.0)
+    temporal_verification_frames: int = Field(default=2, ge=1, le=10)
 
 
 class VisionSettings(BaseSettings):

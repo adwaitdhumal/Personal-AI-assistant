@@ -65,6 +65,7 @@ class OpenWakeWordDetector:
         self._phrase = self._config.phrase
         self._state = WakeWordState.UNINITIALIZED
         self._model: Any = None
+        self._consecutive_hits: int = 0
         self._logger = get_logger("voice.wake.openwakeword")
 
     @property
@@ -133,11 +134,19 @@ class OpenWakeWordDetector:
     async def stop(self) -> None:
         """Stop detection and release model resources."""
         self._model = None
+        self._consecutive_hits = 0
         self._state = WakeWordState.STOPPED
 
     async def cancel(self) -> None:
         """Cancel listening."""
+        self._consecutive_hits = 0
         self._state = WakeWordState.IDLE
+
+    def reset(self) -> None:
+        """Reset internal consecutive frame counts and model prediction buffer."""
+        self._consecutive_hits = 0
+        if self._model is not None and hasattr(self._model, "reset"):
+            self._model.reset()
 
     async def detect(self, audio: AudioData) -> WakeDetectionResult:
         """Process an audio chunk through openWakeWord."""
@@ -168,21 +177,34 @@ class OpenWakeWordDetector:
 
             # Evaluate confidence against sensitivity threshold
             max_conf = 0.0
-            detected = False
+            score_meets_threshold = False
             for model_name, score in predictions.items():
                 if float(score) > max_conf:
                     max_conf = float(score)
                 if float(score) >= self._config.sensitivity:
-                    detected = True
+                    score_meets_threshold = True
+
+            min_consecutive = getattr(self._config, "temporal_verification_frames", 1)
+            if score_meets_threshold:
+                self._consecutive_hits += 1
+            else:
+                self._consecutive_hits = 0
+
+            detected = self._consecutive_hits >= min_consecutive
 
             if detected:
                 self._state = WakeWordState.DETECTED
+                self._consecutive_hits = 0
                 return WakeDetectionResult(
                     detected=True,
                     phrase=self._phrase,
                     confidence=max_conf,
                     timestamp=time.time(),
-                    metadata={"engine": "openwakeword", "predictions": predictions},
+                    metadata={
+                        "engine": "openwakeword",
+                        "predictions": predictions,
+                        "temporal_verified_frames": min_consecutive,
+                    },
                 )
 
             return WakeDetectionResult(
@@ -190,7 +212,10 @@ class OpenWakeWordDetector:
                 phrase=self._phrase,
                 confidence=max_conf,
                 timestamp=time.time(),
-                metadata={"engine": "openwakeword"},
+                metadata={
+                    "engine": "openwakeword",
+                    "consecutive_hits": self._consecutive_hits,
+                },
             )
         except Exception as e:
             self._logger.warning("openwakeword_prediction_failed", error=str(e))

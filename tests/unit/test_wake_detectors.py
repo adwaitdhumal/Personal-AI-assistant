@@ -194,6 +194,65 @@ class TestOpenWakeWordDetector:
         assert detector.state == WakeWordState.STOPPED
         assert detector._model is None
 
+    async def test_temporal_verification_requires_consecutive_frames(self) -> None:
+        """Verify 2 consecutive frames are required when temporal_verification_frames=2."""
+        detector = OpenWakeWordDetector(
+            config=WakeWordConfig(
+                phrase="hey jarvis",
+                sensitivity=0.5,
+                temporal_verification_frames=2,
+            )
+        )
+        detector._state = WakeWordState.LISTENING
+        mock_model = MagicMock()
+        mock_model.predict.return_value = {"hey_jarvis": 0.85}
+        detector._model = mock_model
+
+        chunk = AudioData.from_pcm(b"\x00\x00" * 1280)
+
+        # Frame 1: score exceeds sensitivity, but 1 < 2 frames
+        res1 = await detector.detect(chunk)
+        assert res1.detected is False
+        assert detector.state == WakeWordState.LISTENING
+
+        # Frame 2: consecutive hit reached
+        res2 = await detector.detect(chunk)
+        assert res2.detected is True
+        assert res2.confidence == 0.85
+        assert detector.state == WakeWordState.DETECTED
+
+    async def test_temporal_verification_resets_on_drop(self) -> None:
+        """Verify consecutive counter resets if a frame falls below sensitivity."""
+        detector = OpenWakeWordDetector(
+            config=WakeWordConfig(
+                phrase="hey jarvis",
+                sensitivity=0.5,
+                temporal_verification_frames=2,
+            )
+        )
+        detector._state = WakeWordState.LISTENING
+        mock_model = MagicMock()
+        detector._model = mock_model
+
+        chunk = AudioData.from_pcm(b"\x00\x00" * 1280)
+
+        # Frame 1: high score
+        mock_model.predict.return_value = {"hey_jarvis": 0.85}
+        res1 = await detector.detect(chunk)
+        assert res1.detected is False
+
+        # Frame 2: drops below threshold -> counter resets
+        mock_model.predict.return_value = {"hey_jarvis": 0.30}
+        res2 = await detector.detect(chunk)
+        assert res2.detected is False
+        assert detector._consecutive_hits == 0
+
+        # Frame 3: high score again -> counter is 1, not 2
+        mock_model.predict.return_value = {"hey_jarvis": 0.85}
+        res3 = await detector.detect(chunk)
+        assert res3.detected is False
+        assert detector._consecutive_hits == 1
+
 
 class TestWakeWordFactory:
     """Tests for create_wake_word_detector factory."""
