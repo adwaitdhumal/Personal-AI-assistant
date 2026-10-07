@@ -310,18 +310,27 @@ def check_clip_triggered(
     return False
 
 
-def run_full_evaluation() -> None:
-    if not MODEL_PATH.exists():
-        print(f"Error: Model not found at {MODEL_PATH}", flush=True)
+def run_full_evaluation(
+    model_path: Path = MODEL_PATH,
+    scores_cache_path: Path | None = None,
+) -> None:
+    if not model_path.exists():
+        print(f"Error: Model not found at {model_path}", flush=True)
         sys.exit(1)
 
+    if scores_cache_path is None:
+        if model_path == MODEL_PATH:
+            scores_cache_path = CONTINUOUS_SCORES_CACHE
+        else:
+            scores_cache_path = Path(f"data/wake_word/.cache/continuous_scores_{model_path.stem}.npz")
+
     print("=" * 80, flush=True)
-    print("  Phase 1C.1 Extended Validation: Wake-Word Robustness & Acoustic Distractors", flush=True)
+    print("  Phase 1C.1/1C.2 Extended Validation: Wake-Word Robustness & Distractors", flush=True)
     print("=" * 80, flush=True)
-    print(f"Model: {MODEL_PATH.resolve()} ({MODEL_PATH.stat().st_size / 1024:.1f} KB)", flush=True)
+    print(f"Model: {model_path.resolve()} ({model_path.stat().st_size / 1024:.1f} KB)", flush=True)
 
     # 1. Hardware Performance Benchmarks
-    avg_load_ms, sess = measure_model_load_time(MODEL_PATH)
+    avg_load_ms, sess = measure_model_load_time(model_path)
     latency_stats = measure_inference_latency(sess, runs=1000)
     system_stats = measure_system_resource_usage(sess, duration_sec=3.0)
 
@@ -469,10 +478,10 @@ def run_full_evaluation() -> None:
     if cont_files:
         print(f"Found {len(cont_files)} continuous audio files in {CONTINUOUS_DIR}:", flush=True)
         cached_scores = {}
-        CONTINUOUS_SCORES_CACHE.parent.mkdir(parents=True, exist_ok=True)
-        if CONTINUOUS_SCORES_CACHE.exists():
+        scores_cache_path.parent.mkdir(parents=True, exist_ok=True)
+        if scores_cache_path.exists():
             try:
-                data = np.load(CONTINUOUS_SCORES_CACHE)
+                data = np.load(scores_cache_path)
                 for cf in cont_files:
                     if cf.stem in data:
                         cached_scores[cf.stem] = data[cf.stem]
@@ -490,7 +499,7 @@ def run_full_evaluation() -> None:
                 print(f"  Loaded cached scores for: {cf.name} ({dur_m:.1f} min)", flush=True)
 
         if need_cache_save:
-            np.savez_compressed(CONTINUOUS_SCORES_CACHE, **cached_scores)
+            np.savez_compressed(scores_cache_path, **cached_scores)
             print("  Continuous scores cached to disk.", flush=True)
 
         total_audio_sec = sum(len(scores) * 0.080 for scores in cached_scores.values())
@@ -541,7 +550,11 @@ def run_full_evaluation() -> None:
 
 
 def main() -> None:
-    run_full_evaluation()
+    parser = argparse.ArgumentParser(description="Evaluate Hey Addy wake-word model")
+    parser.add_argument("--model", type=Path, default=MODEL_PATH, help="Path to ONNX model")
+    parser.add_argument("--scores-cache", type=Path, default=None, help="Path to continuous scores npz cache")
+    args = parser.parse_args()
+    run_full_evaluation(model_path=args.model, scores_cache_path=args.scores_cache)
 
 
 if __name__ == "__main__":

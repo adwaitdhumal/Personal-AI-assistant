@@ -28,6 +28,16 @@ def _clean_settings_cache() -> Iterator[None]:
     Clears the settings LRU cache before and after every test so that
     environment variable changes made in one test don't leak into another.
     """
+    if sys.platform == "win32":
+        base_tcl = os.path.join(sys.base_prefix, "tcl")
+        if os.path.isdir(base_tcl):
+            tcl_dir = os.path.join(base_tcl, "tcl8.6")
+            tk_dir = os.path.join(base_tcl, "tk8.6")
+            if os.path.isdir(tcl_dir) and "TCL_LIBRARY" not in os.environ:
+                os.environ["TCL_LIBRARY"] = tcl_dir
+            if os.path.isdir(tk_dir) and "TK_LIBRARY" not in os.environ:
+                os.environ["TK_LIBRARY"] = tk_dir
+
     clear_settings_cache()
     yield
     clear_settings_cache()
