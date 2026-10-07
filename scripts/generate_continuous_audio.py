@@ -1,14 +1,15 @@
 """Generate long-duration continuous audio benchmarks for unattended wake-word QA.
 
-Generates 4 distinct continuous audio tracks:
-1. continuous_ambient_noise.wav (30 min): Real & synthetic room tone, AC hum, keyboard, silence.
-2. continuous_conversation.wav (30 min): Natural multi-turn dialogue across tech, everyday topics.
-3. continuous_podcast_media.wav (30 min): Monologue discussions, lectures, broadcast news narration.
-4. continuous_phonetic_distractors.wav (30 min): Conversational speech densely populated with
+Phase 1C.1 Extended Validation:
+Generates 4 distinct continuous audio tracks of 60.0 minutes each (4.0 hours total):
+1. continuous_ambient_noise.wav (60 min): Real & synthetic room tone, AC hum, keyboard, silence.
+2. continuous_conversation.wav (60 min): Natural multi-turn dialogue across tech, everyday topics.
+3. continuous_podcast_media.wav (60 min): Monologue discussions, lectures, broadcast news narration.
+4. continuous_phonetic_distractors.wav (60 min): Conversational speech densely populated with
    phonetic neighbor words ("Addy", "Headache", "Heavy", "Hey Abby", "Hey Eddie", "Hey Andy",
-   "Hey Buddy", "Hey Daddy", "Ready", "Betty", "Maddie").
+   "Hey Buddy", "Hey Daddy", "Hey Teddy", "Hey Freddy", "Hey Danny", "Ready", "Betty", "Maddie").
 
-Total duration: 2.0 hours of continuous audio.
+Total duration: 4.0 hours of continuous audio (180,000 80ms chunks).
 """
 
 from __future__ import annotations
@@ -67,6 +68,10 @@ CONVERSATION_SENTENCES = [
     "Sounds good, I will set up automated monitoring to track RSS across twenty-four hours.",
     "Let's grab some coffee before the standup meeting begins.",
     "Sure thing, let's meet in the kitchen in five minutes.",
+    "Did you configure the automated database backup job to run every midnight?",
+    "Yes, snapshots are encrypted and replicated across secondary storage regions.",
+    "The network latency between our services dropped significantly after the update.",
+    "That confirms the routing changes had the positive impact we anticipated.",
 ]
 
 PODCAST_SENTENCES = [
@@ -80,6 +85,8 @@ PODCAST_SENTENCES = [
     "Local neural architectures require thoughtful design, bounded resource envelopes, and disciplined verification against false triggers.",
     "In the second part of our discussion, we will examine the mathematics behind mel-spectrogram feature extractors and temporal convolutional networks.",
     "Stay tuned as we break down the operational challenges and trade-offs of always-listening desktop assistants.",
+    "Continuous speech processing in the background presents unique engineering trade-offs between responsiveness and power consumption.",
+    "Acoustic noise suppression algorithms must operate with minimal memory footprint while handling variable signal-to-noise ratios.",
 ]
 
 DISTRACTOR_SENTENCES = [
@@ -104,6 +111,22 @@ DISTRACTOR_SENTENCES = [
     "Daddy promised we would visit the science museum over the weekend.",
     "Maddie is calling from the lobby to ask for visitor access badges.",
     "Hey Maddie, I will come downstairs right now to open the front doors.",
+    "Hey Teddy, are you ready to present the roadmap to the stakeholders?",
+    "Teddy said he will be ready in fifteen minutes.",
+    "Hey Freddy, can you check if the server is responding on port eight thousand?",
+    "Freddy is debugging the network connection in the server room.",
+    "Hey Danny, do you know where the extra power adapters are kept?",
+    "Danny left the power cables in the drawer next to the printer.",
+    "Hey Matty, have you completed the audio benchmark script?",
+    "Matty and Patty are reviewing the test results together.",
+    "He has a really heavy backpack filled with heavy textbooks.",
+    "A terrible headache forced him to take a break from the monitor.",
+    "Are you ready, or should we wait for everybody else?",
+    "Everybody is ready to leave for the conference.",
+    "Addy is a nickname that was popular several decades ago.",
+    "Hey Annie, can you hear me through this microphone clearly?",
+    "Hey Ellie, what time is the client presentation scheduled for?",
+    "Hey Sammy, did you review the continuous integration logs?",
 ]
 
 
@@ -130,8 +153,8 @@ async def synthesize_sentence(text: str, voice: str, rate: str = "+0%") -> np.nd
 async def build_continuous_track(
     name: str,
     sentences: List[str],
-    target_duration_minutes: float = 30.0,
-    concurrency: int = 6,
+    target_duration_minutes: float = 60.0,
+    concurrency: int = 8,
 ) -> Path:
     target_samples = int(target_duration_minutes * 60.0 * SAMPLE_RATE)
     out_file = OUTPUT_DIR / f"{name}.wav"
@@ -175,7 +198,6 @@ async def build_continuous_track(
 
         # Add natural conversational pause (0.4s to 1.8s) with light room noise
         pause_samples = int(rng.uniform(0.4, 1.8) * SAMPLE_RATE)
-        pause_noise = rng.normalvariate(0, 80)
         pause_clip = np.random.normal(0, 80, pause_samples).astype(np.int16)
         accumulated_audio.append(pause_clip)
         current_samples += pause_samples
@@ -192,7 +214,7 @@ async def build_continuous_track(
     return out_file
 
 
-def build_ambient_noise_track(target_duration_minutes: float = 30.0) -> Path:
+def build_ambient_noise_track(target_duration_minutes: float = 60.0) -> Path:
     target_samples = int(target_duration_minutes * 60.0 * SAMPLE_RATE)
     out_file = OUTPUT_DIR / "continuous_ambient_noise.wav"
     if out_file.exists():
@@ -256,14 +278,14 @@ def build_ambient_noise_track(target_duration_minutes: float = 30.0) -> Path:
 async def main() -> None:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
-    print("=" * 65)
-    print("  Generating 2.0-Hour Continuous Speech Evaluation Benchmark")
-    print("=" * 65)
+    print("=" * 70)
+    print("  Generating 4.0-Hour Continuous Speech Evaluation Benchmark (Phase 1C.1)")
+    print("=" * 70)
 
-    build_ambient_noise_track(target_duration_minutes=30.0)
-    await build_continuous_track("continuous_conversation", CONVERSATION_SENTENCES, 30.0)
-    await build_continuous_track("continuous_podcast_media", PODCAST_SENTENCES, 30.0)
-    await build_continuous_track("continuous_phonetic_distractors", DISTRACTOR_SENTENCES, 30.0)
+    build_ambient_noise_track(target_duration_minutes=60.0)
+    await build_continuous_track("continuous_conversation", CONVERSATION_SENTENCES, 60.0)
+    await build_continuous_track("continuous_podcast_media", PODCAST_SENTENCES, 60.0)
+    await build_continuous_track("continuous_phonetic_distractors", DISTRACTOR_SENTENCES, 60.0)
 
     elapsed = time.time() - t0
     print(f"\nAll continuous audio tracks generated successfully in {elapsed:.1f}s.")
@@ -271,4 +293,3 @@ async def main() -> None:
 
 if __name__ == "__main__":
     asyncio.run(main())
-
