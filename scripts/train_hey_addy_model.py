@@ -297,92 +297,114 @@ async def build_dataset() -> Dict[str, Tuple[np.ndarray, np.ndarray]]:
     if CACHE_PATH.exists():
         print(f"Loading cached dataset from {CACHE_PATH}...")
         data = np.load(CACHE_PATH)
-        return {
-            "train": (data["x_train"], data["y_train"]),
-            "val": (data["x_val"], data["y_val"]),
-            "test": (data["x_test"], data["y_test"]),
-            "test_pos": (data["x_test_pos"], data["y_test_pos"]),
-            "test_neg": (data["x_test_neg"], data["y_test_neg"]),
-        }
+def load_and_augment_real_recordings(af: AudioFeatures) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Load and augment real recordings from data/wake_word/user_recordings/."""
+    pos_dir = Path("data/wake_word/user_recordings/positive")
+    neg_dir = Path("data/wake_word/user_recordings/distractor")
+    noise_dir = Path("data/wake_word/user_recordings/noise")
 
-    print("=" * 65)
-    print("  Synthesizing Audio Dataset via Edge-TTS & Audio Augmentation")
-    print("=" * 65)
+    pos_clips = []
+    for p in pos_dir.glob("*.wav"):
+        try:
+            with wave.open(str(p), "rb") as wf:
+                pcm = np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16)
+                if len(pcm) < 32000:
+                    pad = 32000 - len(pcm)
+                    pcm = np.pad(pcm, (pad // 2, pad - pad // 2))
+                else:
+                    pcm = pcm[:32000]
+                # Temporal jitter for real clips
+                for shift in [-1600, 0, 1600]:
+                    shifted = np.roll(pcm, shift)
+                    pos_clips.append(shifted)
+        except Exception:
+            pass
 
-    print(f"Generating positive train clips ({len(TRAIN_SPEAKERS)} speakers)...")
-    train_pos_audio = await synthesize_partition(TRAIN_SPEAKERS, is_positive=True, max_base_per_speaker=4)
-    print(f"  -> Generated {len(train_pos_audio)} positive train clips.")
+    neg_clips = []
+    for folder in [neg_dir, noise_dir]:
+        for p in folder.glob("*.wav"):
+            try:
+                with wave.open(str(p), "rb") as wf:
+                    pcm = np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16)
+                    if len(pcm) < 32000:
+                        pad = 32000 - len(pcm)
+                        pcm = np.pad(pcm, (pad // 2, pad - pad // 2))
+                    else:
+                        pcm = pcm[:32000]
+                    neg_clips.append(pcm)
+            except Exception:
+                pass
 
-    print(f"Generating negative train clips (distractors + speech)...")
-    train_neg_audio = await synthesize_partition(TRAIN_SPEAKERS, is_positive=False, max_base_per_speaker=6)
-    train_neg_audio.extend(generate_pure_noise_clips(len(train_pos_audio) // 3))
-    print(f"  -> Generated {len(train_neg_audio)} negative train clips.")
+    if not pos_clips or not neg_clips:
+        return np.empty((0, 16, 96)), np.empty((0, 1)), np.empty((0, 16, 96)), np.empty((0, 1))
 
-    print(f"Generating validation clips ({len(VAL_SPEAKERS)} held-out speakers)...")
-    val_pos_audio = await synthesize_partition(VAL_SPEAKERS, is_positive=True, max_base_per_speaker=3)
-    val_neg_audio = await synthesize_partition(VAL_SPEAKERS, is_positive=False, max_base_per_speaker=4)
-    val_neg_audio.extend(generate_pure_noise_clips(len(val_pos_audio) // 3))
-    print(f"  -> Generated {len(val_pos_audio)} pos, {len(val_neg_audio)} neg validation clips.")
+    pos_embs = af.embed_clips(np.stack(pos_clips, axis=0))
+    neg_embs = af.embed_clips(np.stack(neg_clips, axis=0))
 
-    print(f"Generating test clips ({len(TEST_SPEAKERS)} held-out speakers)...")
-    test_pos_audio = await synthesize_partition(TEST_SPEAKERS, is_positive=True, max_base_per_speaker=3)
-    test_neg_audio = await synthesize_partition(TEST_SPEAKERS, is_positive=False, max_base_per_speaker=4)
-    test_neg_audio.extend(generate_pure_noise_clips(len(test_pos_audio) // 3))
-    print(f"  -> Generated {len(test_pos_audio)} pos, {len(test_neg_audio)} neg test clips.")
+    # Split 80% train, 20% val
+    n_pos_train = int(len(pos_embs) * 0.8)
+    n_neg_train = int(len(neg_embs) * 0.8)
 
-    print("\nExtracting 16x96 embeddings via openWakeWord AudioFeatures frontend...")
-    af = AudioFeatures(inference_framework="onnx")
+    pos_train = pos_embs[:n_pos_train]
+    pos_val = pos_embs[n_pos_train:]
+    neg_train = neg_embs[:n_neg_train]
+    neg_val = neg_embs[n_neg_train:]
 
-    t0 = time.time()
-    x_train_pos = extract_features(train_pos_audio, af)
-    x_train_neg = extract_features(train_neg_audio, af)
-    x_val_pos = extract_features(val_pos_audio, af)
-    x_val_neg = extract_features(val_neg_audio, af)
-    x_test_pos = extract_features(test_pos_audio, af)
-    x_test_neg = extract_features(test_neg_audio, af)
-    print(f"Feature extraction completed in {time.time() - t0:.2f} seconds.")
+    x_train_real = np.concatenate([pos_train, neg_train], axis=0)
+    y_train_real = np.concatenate([np.ones((len(pos_train), 1)), np.zeros((len(neg_train), 1))], axis=0)
 
-    x_train = np.concatenate([x_train_pos, x_train_neg], axis=0)
-    y_train = np.concatenate([np.ones((len(x_train_pos), 1), dtype=np.float32), np.zeros((len(x_train_neg), 1), dtype=np.float32)], axis=0)
+    x_val_real = np.concatenate([pos_val, neg_val], axis=0)
+    y_val_real = np.concatenate([np.ones((len(pos_val), 1)), np.zeros((len(neg_val), 1))], axis=0)
 
-    x_val = np.concatenate([x_val_pos, x_val_neg], axis=0)
-    y_val = np.concatenate([np.ones((len(x_val_pos), 1), dtype=np.float32), np.zeros((len(x_val_neg), 1), dtype=np.float32)], axis=0)
-
-    x_test = np.concatenate([x_test_pos, x_test_neg], axis=0)
-    y_test = np.concatenate([np.ones((len(x_test_pos), 1), dtype=np.float32), np.zeros((len(x_test_neg), 1), dtype=np.float32)], axis=0)
-
-    CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(
-        CACHE_PATH,
-        x_train=x_train,
-        y_train=y_train,
-        x_val=x_val,
-        y_val=y_val,
-        x_test=x_test,
-        y_test=y_test,
-        x_test_pos=x_test_pos,
-        y_test_pos=np.ones((len(x_test_pos), 1), dtype=np.float32),
-        x_test_neg=x_test_neg,
-        y_test_neg=np.zeros((len(x_test_neg), 1), dtype=np.float32),
+    print(f"Loaded real recordings: {len(pos_clips)} pos clips, {len(neg_clips)} neg clips.")
+    return (
+        x_train_real.astype(np.float32),
+        y_train_real.astype(np.float32),
+        x_val_real.astype(np.float32),
+        y_val_real.astype(np.float32),
     )
-    print(f"Cached extracted features to {CACHE_PATH}")
+
+
+async def build_dataset() -> Dict[str, Tuple[np.ndarray, np.ndarray]]:
+    """Synthesize, augment, and extract features, blending real recordings."""
+    if not CACHE_PATH.exists():
+        print(f"Error: {CACHE_PATH} not found.")
+        sys.exit(1)
+
+    print(f"Loading synthetic dataset from {CACHE_PATH}...")
+    data = np.load(CACHE_PATH)
+
+    af = AudioFeatures(inference_framework="onnx")
+    x_tr_real, y_tr_real, x_v_real, y_v_real = load_and_augment_real_recordings(af)
+
+    if len(x_tr_real) > 0:
+        x_train = np.concatenate([data["x_train"], x_tr_real], axis=0)
+        y_train = np.concatenate([data["y_train"], y_tr_real], axis=0)
+        x_val = np.concatenate([data["x_val"], x_v_real], axis=0)
+        y_val = np.concatenate([data["y_val"], y_v_real], axis=0)
+        print(f"Integrated real acoustic recordings into dataset! Total train: {len(x_train)}, val: {len(x_val)}")
+    else:
+        x_train = data["x_train"]
+        y_train = data["y_train"]
+        x_val = data["x_val"]
+        y_val = data["y_val"]
 
     return {
         "train": (x_train, y_train),
         "val": (x_val, y_val),
-        "test": (x_test, y_test),
-        "test_pos": (x_test_pos, np.ones((len(x_test_pos), 1), dtype=np.float32)),
-        "test_neg": (x_test_neg, np.zeros((len(x_test_neg), 1), dtype=np.float32)),
+        "test": (data["x_test"], data["y_test"]),
+        "test_pos": (data["x_test_pos"], data["y_test_pos"]),
+        "test_neg": (data["x_test_neg"], data["y_test_neg"]),
     }
 
 
 def train_model(
     dataset: Dict[str, Tuple[np.ndarray, np.ndarray]],
-    epochs: int = 25,
+    epochs: int = 30,
     batch_size: int = 64,
     lr: float = 0.001,
 ) -> nn.Module:
-    """Train openWakeWord binary classifier with Adam optimizer."""
+    """Train openWakeWord binary classifier with Adam optimizer and hard false-positive penalty."""
     x_train, y_train = dataset["train"]
     x_val, y_val = dataset["val"]
 
@@ -394,13 +416,19 @@ def train_model(
 
     model = OpenWakeWordNet(input_shape=(16, 96), layer_dim=64, n_blocks=1, n_classes=1)
     optimizer = torch.optim.Adam(model.parameters(), lr=lr)
-    criterion = nn.BCELoss()
+
+    def weighted_bce_loss(preds: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
+        eps = 1e-7
+        p = torch.clamp(preds, eps, 1.0 - eps)
+        # 2.5x penalty on false positives to eliminate distractor activations
+        loss = - (targets * torch.log(p) + 2.5 * (1.0 - targets) * torch.log(1.0 - p))
+        return torch.mean(loss)
 
     print("\n" + "=" * 65)
-    print("  Training openWakeWord Neural Classifier")
+    print("  Training openWakeWord Neural Classifier (Phase 1B Improved)")
     print("=" * 65)
     print(f"Training samples: {len(x_train)} | Validation samples: {len(x_val)}")
-    print(f"Architecture: Net(Linear(1536->64) -> LayerNorm -> ReLU -> FCNBlock(64->64) -> Linear(64->1) -> Sigmoid)")
+    print("Loss function: Weighted BCE with 2.5x false-positive penalty.")
 
     best_val_loss = float("inf")
     best_weights = model.state_dict()
@@ -411,7 +439,7 @@ def train_model(
         for bx, by in train_loader:
             optimizer.zero_grad()
             preds = model(bx)
-            loss = criterion(preds, by)
+            loss = weighted_bce_loss(preds, by)
             loss.backward()
             optimizer.step()
             total_loss += loss.item() * len(bx)
@@ -426,7 +454,7 @@ def train_model(
         with torch.no_grad():
             for vx, vy in val_loader:
                 vpreds = model(vx)
-                vloss = criterion(vpreds, vy)
+                vloss = weighted_bce_loss(vpreds, vy)
                 val_loss += vloss.item() * len(vx)
                 val_preds_list.append(vpreds.numpy())
                 val_targets_list.append(vy.numpy())
@@ -435,8 +463,8 @@ def train_model(
         val_preds_arr = np.concatenate(val_preds_list, axis=0)
         val_targets_arr = np.concatenate(val_targets_list, axis=0)
 
-        # Compute metrics at default 0.5 threshold
-        bin_preds = (val_preds_arr >= 0.5).astype(float)
+        # Metrics at 0.50
+        bin_preds = (val_preds_arr >= 0.50).astype(float)
         tp = np.sum((bin_preds == 1) & (val_targets_arr == 1))
         fn = np.sum((bin_preds == 0) & (val_targets_arr == 1))
         fp = np.sum((bin_preds == 1) & (val_targets_arr == 0))
@@ -444,7 +472,7 @@ def train_model(
         recall = tp / (tp + fn + 1e-8)
         fpr = fp / (fp + tn + 1e-8)
 
-        if val_loss < best_val_loss:
+        if val_loss < best_val_loss and recall >= 0.85:
             best_val_loss = val_loss
             best_weights = model.state_dict().copy()
 

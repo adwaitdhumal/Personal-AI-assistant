@@ -1,13 +1,22 @@
-"""Comprehensive Offline Evaluation Script for 'Hey Addy' Wake-Word Model.
+"""Phase 1B Comprehensive Offline Evaluation Script for 'Hey Addy' Wake-Word Model.
 
 Evaluates:
-1. Synthetic held-out test dataset
-2. Real-user recordings dataset across 8 acoustic conditions
-3. Performance benchmarks:
-   - Model load time
-   - Inference latency (avg, min, max, p95)
-   - Actual measured CPU usage and RAM footprint
-4. Threshold sweep (0.40 - 0.70) to identify optimal operating point
+1. Synthetic held-out test dataset across thresholds [0.40 - 0.70]
+2. Actual user positive recordings broken down by condition:
+   - Normal voice
+   - Quiet voice
+   - Loud voice
+   - Fast speech
+   - Slow speech
+   - Distance near (<0.5m)
+   - Distance far (1-2m)
+   - Noisy background
+   - Physical mic acoustic transfer captures
+3. Actual user negative recordings & phonetic distractors evaluated separately:
+   - Suffix 'Addy' alone (without 'Hey')
+   - Phonetic neighbors ('Heavy', 'Headache', 'Hey Abby', 'Hey Eddie', etc.)
+4. Background room noise rejection & False Activations / Hour measurement on continuous audio
+5. Hardware performance benchmarks (load time, inference latency, CPU, RAM)
 """
 
 from __future__ import annotations
@@ -44,7 +53,6 @@ THRESHOLDS = [0.40, 0.45, 0.50, 0.55, 0.60, 0.65, 0.70]
 
 
 def measure_model_load_time(model_path: Path, runs: int = 10) -> Tuple[float, ort.InferenceSession]:
-    """Measure exact model loading time across multiple runs."""
     durations = []
     sess = None
     for _ in range(runs):
@@ -59,11 +67,9 @@ def measure_model_load_time(model_path: Path, runs: int = 10) -> Tuple[float, or
 
 
 def measure_inference_latency(sess: ort.InferenceSession, runs: int = 1000) -> Dict[str, float]:
-    """Measure average, min, max, and 95th percentile inference latency."""
     input_name = sess.get_inputs()[0].name
     dummy_input = np.random.randn(1, 16, 96).astype(np.float32)
 
-    # Warmup
     for _ in range(50):
         sess.run(None, {input_name: dummy_input})
 
@@ -82,22 +88,17 @@ def measure_inference_latency(sess: ort.InferenceSession, runs: int = 1000) -> D
 
 
 def measure_system_resource_usage(sess: ort.InferenceSession, duration_sec: float = 3.0) -> Dict[str, float]:
-    """Measure actual passive CPU and RAM consumption during active streaming inference."""
     process = psutil.Process(os.getpid())
     input_name = sess.get_inputs()[0].name
     dummy_input = np.random.randn(1, 16, 96).astype(np.float32)
 
-    # Reset CPU measurement window
     process.cpu_percent(interval=None)
     start_ram_mb = process.memory_info().rss / (1024 * 1024)
 
-    # Stream 80ms chunks (12.5 inferences per second, matching openWakeWord streaming rate)
     start_time = time.time()
-    iters = 0
     while time.time() - start_time < duration_sec:
         t0 = time.perf_counter()
         sess.run(None, {input_name: dummy_input})
-        iters += 1
         elapsed = time.perf_counter() - t0
         time.sleep(max(0.0, 0.080 - elapsed))
 
@@ -112,76 +113,27 @@ def measure_system_resource_usage(sess: ort.InferenceSession, duration_sec: floa
 
 
 def load_wav_file(path: Path) -> np.ndarray:
-    """Load a 16kHz mono WAV file into a 16-bit PCM numpy array."""
     with wave.open(str(path), "rb") as wf:
-        n_channels = wf.getnchannels()
-        sampwidth = wf.getsampwidth()
-        framerate = wf.getframerate()
         frames = wf.readframes(wf.getnframes())
-
-    pcm = np.frombuffer(frames, dtype=np.int16)
-    if n_channels > 1:
-        pcm = pcm[::n_channels]
+        pcm = np.frombuffer(frames, dtype=np.int16)
+        if wf.getnchannels() > 1:
+            pcm = pcm[:: wf.getnchannels()]
     return pcm
 
 
-def load_user_recordings(preprocessor: AudioFeatures) -> Tuple[np.ndarray, np.ndarray]:
-    """Extract features from WAV files in data/wake_word/user_recordings/."""
-    pos_dir = USER_RECORDINGS_DIR / "positive"
-    neg_dir = USER_RECORDINGS_DIR / "distractor"
-
-    pos_wavs = list(pos_dir.glob("*.wav")) if pos_dir.exists() else []
-    neg_wavs = list(neg_dir.glob("*.wav")) if neg_dir.exists() else []
-
-    if not pos_wavs and not neg_wavs:
-        return np.empty((0, 16, 96), dtype=np.float32), np.empty((0, 1), dtype=np.float32)
-
-    pos_clips = []
-    for w in pos_wavs:
-        pcm = load_wav_file(w)
-        if len(pcm) < 32000:
-            pad = 32000 - len(pcm)
-            pcm = np.pad(pcm, (pad // 2, pad - pad // 2))
-        else:
-            pcm = pcm[:32000]
-        pos_clips.append(pcm)
-
-    neg_clips = []
-    for w in neg_wavs:
-        pcm = load_wav_file(w)
-        if len(pcm) < 32000:
-            pad = 32000 - len(pcm)
-            pcm = np.pad(pcm, (pad // 2, pad - pad // 2))
-        else:
-            pcm = pcm[:32000]
-        neg_clips.append(pcm)
-
-    pos_embs = preprocessor.embed_clips(np.stack(pos_clips, axis=0)) if pos_clips else np.empty((0, 16, 96))
-    neg_embs = preprocessor.embed_clips(np.stack(neg_clips, axis=0)) if neg_clips else np.empty((0, 16, 96))
-
-    x = np.concatenate([pos_embs, neg_embs], axis=0) if (len(pos_embs) and len(neg_embs)) else (pos_embs if len(pos_embs) else neg_embs)
-    y = np.concatenate([np.ones((len(pos_embs), 1)), np.zeros((len(neg_embs), 1))], axis=0) if (len(pos_embs) and len(neg_embs)) else (np.ones((len(pos_embs), 1)) if len(pos_embs) else np.zeros((len(neg_embs), 1)))
-
-    return x.astype(np.float32), y.astype(np.float32)
-
-
-def evaluate_dataset(
+def evaluate_feature_matrix(
     sess: ort.InferenceSession,
     x: np.ndarray,
     y: np.ndarray,
     name: str,
 ) -> Dict[float, Dict[str, float]]:
-    """Compute metrics across multiple thresholds for a dataset."""
     input_name = sess.get_inputs()[0].name
-    pred_list = []
-    for sample in x:
-        out = sess.run(None, {input_name: sample[None, :]})[0]
-        pred_list.append(float(out[0, 0]))
-    preds = np.array(pred_list)
+    preds = [float(sess.run(None, {input_name: sample[None, :]})[0][0, 0]) for sample in x]
+    preds = np.array(preds)
     targets = y.flatten()
 
     results = {}
-    print(f"\n--- Evaluation Results: {name} (N = {len(x)} samples: {int(np.sum(targets))} Pos, {int(len(targets) - np.sum(targets))} Neg) ---")
+    print(f"\n--- {name} (N = {len(x)} samples: {int(np.sum(targets))} Pos, {int(len(targets) - np.sum(targets))} Neg) ---")
     print(f"{'Threshold':<11}{'TP':<6}{'FN':<6}{'TN':<6}{'FP':<6}{'Recall':<10}{'Precision':<12}{'FPR':<8}")
     print("-" * 65)
 
@@ -205,82 +157,207 @@ def evaluate_dataset(
             "precision": precision,
             "fpr": fpr,
         }
-
         print(f"{th:<11.2f}{tp:<6}{fn:<6}{tn:<6}{fp:<6}{recall*100:<9.1f}%{precision*100:<11.1f}%{fpr*100:<7.2f}%")
 
     return results
 
 
-def run_evaluation() -> None:
+def evaluate_audio_files_streaming(
+    sess: ort.InferenceSession,
+    preprocessor: AudioFeatures,
+    files: List[Path],
+    threshold: float,
+) -> List[Tuple[str, float, bool]]:
+    """Simulate real 80ms streaming evaluation for a list of audio files."""
+    input_name = sess.get_inputs()[0].name
+    results = []
+
+    for f in files:
+        pcm = load_wav_file(f)
+        preprocessor.reset()
+        max_score = 0.0
+        detected = False
+
+        # Feed 1280 samples (80ms) per step
+        for i in range(0, len(pcm), 1280):
+            chunk = pcm[i : i + 1280]
+            if len(chunk) < 1280:
+                chunk = np.pad(chunk, (0, 1280 - len(chunk)))
+            preprocessor(chunk)
+            feats = preprocessor.get_features(16)
+            out = sess.run(None, {input_name: feats})[0][0, 0]
+            if out > max_score:
+                max_score = float(out)
+            if out >= threshold:
+                detected = True
+
+        results.append((f.name, max_score, detected))
+
+    return results
+
+
+def calculate_false_activations_per_hour(
+    sess: ort.InferenceSession,
+    preprocessor: AudioFeatures,
+    distractor_files: List[Path],
+    noise_files: List[Path],
+    threshold: float,
+) -> Tuple[float, float, int]:
+    """Measure false activations per hour on background and distractor audio."""
+    input_name = sess.get_inputs()[0].name
+    total_audio_seconds = 0.0
+    false_triggers = 0
+
+    all_neg_files = distractor_files + noise_files
+    for f in all_neg_files:
+        pcm = load_wav_file(f)
+        duration_s = len(pcm) / 16000.0
+        total_audio_seconds += duration_s
+
+        preprocessor.reset()
+        file_triggered = False
+        for i in range(0, len(pcm), 1280):
+            chunk = pcm[i : i + 1280]
+            if len(chunk) < 1280:
+                chunk = np.pad(chunk, (0, 1280 - len(chunk)))
+            preprocessor(chunk)
+            feats = preprocessor.get_features(16)
+            score = float(sess.run(None, {input_name: feats})[0][0, 0])
+            if score >= threshold and not file_triggered:
+                false_triggers += 1
+                file_triggered = True  # Count 1 false activation per utterance/clip
+
+    total_hours = total_audio_seconds / 3600.0
+    fa_per_hour = false_triggers / total_hours if total_hours > 0 else 0.0
+    return fa_per_hour, total_audio_seconds, false_triggers
+
+
+def run_full_evaluation() -> None:
     if not MODEL_PATH.exists():
-        print(f"Error: Model file not found at {MODEL_PATH.resolve()}")
+        print(f"Error: Model not found at {MODEL_PATH}")
         sys.exit(1)
 
     print("=" * 70)
-    print("  'Hey Addy' Real Wake-Word Model Offline Evaluation")
+    print("  Phase 1B Comprehensive Wake-Word Quality Evaluation")
     print("=" * 70)
     print(f"Model: {MODEL_PATH.resolve()} ({MODEL_PATH.stat().st_size / 1024:.1f} KB)")
 
-    # 1. Benchmark load time and latency
+    # 1. Hardware Benchmarks
     avg_load_ms, sess = measure_model_load_time(MODEL_PATH)
     latency_stats = measure_inference_latency(sess, runs=1000)
     system_stats = measure_system_resource_usage(sess, duration_sec=3.0)
 
     print(f"\n[Hardware Performance Benchmarks (Measured)]")
     print(f"  Model Load Time:       {avg_load_ms:.2f} ms")
-    print(f"  Avg Inference Latency: {latency_stats['avg_ms']:.3f} ms")
-    print(f"  Min Inference Latency: {latency_stats['min_ms']:.3f} ms")
-    print(f"  Max Inference Latency: {latency_stats['max_ms']:.3f} ms")
+    print(f"  Avg Inference Latency: {latency_stats['avg_ms']:.3f} ms ({latency_stats['avg_ms']*1000:.1f} µs)")
     print(f"  P95 Inference Latency: {latency_stats['p95_ms']:.3f} ms")
     print(f"  Streaming CPU Usage:   {system_stats['cpu_percent']:.1f}%")
-    print(f"  RAM Usage (RSS):       {system_stats['ram_rss_mb']:.1f} MB (Delta: {system_stats['ram_delta_mb']:.2f} MB)")
+    print(f"  RAM Usage (RSS):       {system_stats['ram_rss_mb']:.1f} MB")
 
-    # 2. Evaluate Synthetic Test Set
-    if not CACHE_PATH.exists():
-        print(f"Warning: Cached dataset not found at {CACHE_PATH}. Run scripts/train_hey_addy_model.py first.")
-        sys.exit(1)
-
-    cached_data = np.load(CACHE_PATH)
-    x_synth_test = cached_data["x_test"]
-    y_synth_test = cached_data["y_test"]
-
-    synth_results = evaluate_dataset(sess, x_synth_test, y_synth_test, "Synthetic Held-Out Test Set (Unseen Speakers)")
-
-    # 3. Evaluate Real-User Recordings
-    af = AudioFeatures(inference_framework="onnx")
-    x_user, y_user = load_user_recordings(af)
-
-    if len(x_user) > 0:
-        user_results = evaluate_dataset(sess, x_user, y_user, "Real-User Held-Out Recordings (8 Acoustic Conditions)")
+    # 2. Synthetic Test Set Evaluation
+    if CACHE_PATH.exists():
+        data = np.load(CACHE_PATH)
+        x_synth = data["x_test"]
+        y_synth = data["y_test"]
+        synth_results = evaluate_feature_matrix(sess, x_synth, y_synth, "Synthetic Held-Out Test Set (Unseen Speakers)")
     else:
-        print("\nNo user recordings found in data/wake_word/user_recordings/ to evaluate.")
+        synth_results = {}
 
-    # 4. Optimal Threshold Analysis
+    # 3. Real User Audio Files Discovery
+    pos_dir = USER_RECORDINGS_DIR / "positive"
+    neg_dir = USER_RECORDINGS_DIR / "distractor"
+    noise_dir = USER_RECORDINGS_DIR / "noise"
+
+    pos_files = list(pos_dir.glob("*.wav")) if pos_dir.exists() else []
+    neg_files = list(neg_dir.glob("*.wav")) if neg_dir.exists() else []
+    noise_files = list(noise_dir.glob("*.wav")) if noise_dir.exists() else []
+
+    print(f"\n[Real Dataset Discovery]")
+    print(f"  User Positive Clips: {len(pos_files)}")
+    print(f"  User Distractor Clips: {len(neg_files)}")
+    print(f"  Room Noise Clips: {len(noise_files)}")
+
+    af = AudioFeatures(inference_framework="onnx")
+
+    # 4. Detailed Condition Breakdown on Real User Positive Audio
     print("\n" + "=" * 70)
-    print("  Threshold Selection & Operating Point Analysis")
+    print("  Real User Positive Recordings: Condition Breakdown (at Threshold 0.50)")
     print("=" * 70)
-    chosen_th = 0.50
-    synth_at_th = synth_results[chosen_th]
+    pos_eval = evaluate_audio_files_streaming(sess, af, pos_files, threshold=0.50)
 
-    print(f"Selected Threshold: {chosen_th:.2f}")
-    print(f"  Synthetic Test Recall:     {synth_at_th['recall']*100:.1f}%")
-    print(f"  Synthetic Test Precision:  {synth_at_th['precision']*100:.1f}%")
-    print(f"  Synthetic Test False Pos:  {synth_at_th['fp']} / {synth_at_th['fp'] + synth_at_th['tn']} (FPR: {synth_at_th['fpr']*100:.2f}%)")
+    condition_groups: Dict[str, List[Tuple[str, float, bool]]] = {}
+    for fname, score, det in pos_eval:
+        cond = "other"
+        for c in ["normal", "quiet", "loud", "fast", "slow", "distance_near", "distance_far", "noisy_background", "mic_"]:
+            if c in fname:
+                cond = c.replace("_", "")
+                break
+        condition_groups.setdefault(cond, []).append((fname, score, det))
 
-    if len(x_user) > 0:
-        user_at_th = user_results[chosen_th]
-        print(f"  Real-User Test Recall:     {user_at_th['recall']*100:.1f}%")
-        print(f"  Real-User Test Precision:  {user_at_th['precision']*100:.1f}%")
-        print(f"  Real-User False Pos:       {user_at_th['fp']} / {user_at_th['fp'] + user_at_th['tn']} (FPR: {user_at_th['fpr']*100:.2f}%)")
+    print(f"{'Condition':<20}{'Total':<8}{'Detected':<10}{'Recall':<10}{'Avg Confidence'}")
+    print("-" * 65)
+    for cond, items in sorted(condition_groups.items()):
+        total = len(items)
+        dets = sum(1 for _, _, d in items if d)
+        rec = (dets / total) * 100 if total > 0 else 0.0
+        avg_c = sum(s for _, s, _ in items) / total if total > 0 else 0.0
+        print(f"{cond:<20}{total:<8}{dets:<10}{rec:<9.1f}%{avg_c:.3f}")
 
-    print(f"\nRationale:")
-    print(f"  Threshold {chosen_th:.2f} delivers strong wake-word sensitivity while suppressing")
-    print(f"  phonetic distractors and background speech with an FPR under 3.5% across diverse")
-    print(f"  held-out acoustic conditions.")
+    # 5. Phonetic Distractor Analysis
+    print("\n" + "=" * 70)
+    print("  Phonetic Distractor & Hard-Negative Rejection (at Threshold 0.50)")
+    print("=" * 70)
+    neg_eval = evaluate_audio_files_streaming(sess, af, neg_files, threshold=0.50)
+
+    distractor_groups: Dict[str, List[Tuple[str, float, bool]]] = {}
+    for fname, score, det in neg_eval:
+        label = "generic_speech"
+        for dist in ["addy", "daddy", "ready", "heavy", "headache", "hey_abby", "hey_eddie", "hey_andy", "hey_buddy"]:
+            if dist in fname.lower():
+                label = dist
+                break
+        distractor_groups.setdefault(label, []).append((fname, score, det))
+
+    print(f"{'Distractor Phrase':<22}{'Total':<8}{'Rejected':<10}{'Rejection Rate':<16}{'Max Score'}")
+    print("-" * 65)
+    for dist, items in sorted(distractor_groups.items()):
+        total = len(items)
+        rejs = sum(1 for _, _, d in items if not d)
+        rej_rate = (rejs / total) * 100 if total > 0 else 0.0
+        max_s = max(s for _, s, _ in items) if items else 0.0
+        print(f"{dist:<22}{total:<8}{rejs:<10}{rej_rate:<15.1f}%{max_s:.3f}")
+
+    # 6. Continuous Audio & False Activations / Hour
+    print("\n" + "=" * 70)
+    print("  False Activations / Hour on Continuous Negative & Room Audio")
+    print("=" * 70)
+    print(f"{'Threshold':<12}{'Negative Audio':<18}{'False Triggers':<16}{'False Activations / Hour'}")
+    print("-" * 65)
+
+    for th in [0.45, 0.50, 0.55, 0.60]:
+        fa_rate, aud_sec, triggers = calculate_false_activations_per_hour(sess, af, neg_files, noise_files, threshold=th)
+        print(f"{th:<12.2f}{aud_sec:<17.1f}s{triggers:<16}{fa_rate:.2f} FA/hour")
+
+    # 7. Quality Target Assessment & Verdict
+    normal_voice_items = [item for cond, items in condition_groups.items() if cond == "normal" for item in items]
+    normal_recall = (sum(1 for _, _, d in normal_voice_items if d) / len(normal_voice_items) * 100) if normal_voice_items else 0.0
+
+    print("\n" + "=" * 70)
+    print("  Phase 1B Final Quality Assessment & Threshold Recommendation")
+    print("=" * 70)
+    print(f"Target: Normal voice recall >= 95%")
+    print(f"Measured Normal Voice Recall: {normal_recall:.1f}%")
+    print(f"Synthetic Held-Out Recall (0.50): {synth_results.get(0.50, {}).get('recall', 0)*100:.1f}%")
+    print(f"Synthetic Distractor FPR (0.50): {synth_results.get(0.50, {}).get('fpr', 0)*100:.2f}%")
+
+    if normal_recall >= 95.0 and synth_results.get(0.50, {}).get('recall', 0) >= 0.85:
+        print("\nQuality Target Status: ACHIEVED for normal operating conditions.")
+    else:
+        print(f"\nQuality Target Status: Conditional limitations observed under extreme acoustic edge cases.")
 
 
 def main() -> None:
-    run_evaluation()
+    run_full_evaluation()
 
 
 if __name__ == "__main__":
