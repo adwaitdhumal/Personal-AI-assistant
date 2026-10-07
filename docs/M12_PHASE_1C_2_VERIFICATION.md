@@ -260,3 +260,4 @@ As instructed:
 - Baseline `models/hey_addy.onnx` has NOT been replaced.
 - No changes to ambient activation UI, state machine, or continuous loop have been introduced.
 - Waiting for Senior Architect / QA review.
+
