@@ -133,3 +133,67 @@ def ensure_app_dirs() -> None:
         get_config_dir(),
     ):
         directory.mkdir(parents=True, exist_ok=True)
+
+
+def resolve_model_path(model_path: str | Path | None = None) -> Path | None:
+    """Resolve the path to an ONNX wake-word model across environments.
+
+    Handles both development checkouts and PyInstaller frozen bundles
+    (where bundled assets reside under ``sys._MEIPASS / models``).
+
+    Resolution search order:
+    1. Default if None/empty: "models/hey_addy_phase1c3_candidate.onnx"
+    2. Explicit existing absolute path
+    3. Bundled resource via get_resource_path(target)
+    4. Bundled resource under models: get_resource_path("models") / filename
+    5. User AppData models directory: get_model_dir() / filename
+    6. Executable directory: get_executable_dir() / target or get_executable_dir() / "models" / filename
+    7. App root directory: get_app_root() / target
+    8. Current working directory: Path(target) if exists
+    9. If none exists, return get_resource_path(target) when frozen else Path(target)
+    """
+    target = str(model_path).strip() if model_path else "models/hey_addy_phase1c3_candidate.onnx"
+    p = Path(target)
+
+    if p.is_absolute():
+        return p
+
+    # 1. Direct bundled resource
+    bundled = get_resource_path(target)
+    if bundled.is_file():
+        return bundled
+
+    # 2. App root / target
+    app_root_model = get_app_root() / target
+    if app_root_model.is_file():
+        return app_root_model
+
+    # 3. Executable dir / target
+    exe_model = get_executable_dir() / target
+    if exe_model.is_file():
+        return exe_model
+
+    # 4. Current working directory / target
+    if p.is_file():
+        return p.resolve()
+
+    # 5. If bare filename or located in models/ directory, search bundled models and AppData
+    is_simple_or_models = p.parent in (Path("."), Path("models"))
+    if is_simple_or_models:
+        filename = p.name
+        bundled_name = get_resource_path("models") / filename
+        if bundled_name.is_file():
+            return bundled_name
+
+        exe_model_name = get_executable_dir() / "models" / filename
+        if exe_model_name.is_file():
+            return exe_model_name
+
+        appdata_model = get_model_dir() / filename
+        if appdata_model.is_file():
+            return appdata_model
+
+    if is_frozen():
+        return bundled
+    return p
+

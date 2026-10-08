@@ -34,6 +34,7 @@ from src.utils.paths import (
     get_resource_path,
     is_frozen,
     resolve_database_path,
+    resolve_model_path,
 )
 from src.voice.wake.detectors.factory import create_wake_word_detector
 from src.voice.wake.interfaces.exceptions import WakeWordConfigError
@@ -95,6 +96,27 @@ class TestPathResolution:
         assert (fake_local / "PersonalAI" / "logs").is_dir()
         assert (fake_local / "PersonalAI" / "data").is_dir()
         assert (fake_local / "PersonalAI" / "models").is_dir()
+
+    def test_resolve_model_path_dev_and_frozen(self, tmp_path: Path) -> None:
+        """Verify model path resolution in development and frozen environments."""
+        # 1. Dev mode: resolves relative to repo models
+        resolved_dev = resolve_model_path("models/hey_addy_phase1c3_candidate.onnx")
+        assert resolved_dev is not None
+        assert resolved_dev.is_file()
+
+        # 2. Frozen mode: resolves relative to bundled _internal/models
+        fake_bundle = tmp_path / "bundle"
+        fake_models = fake_bundle / "models"
+        fake_models.mkdir(parents=True)
+        fake_onnx = fake_models / "hey_addy_phase1c3_candidate.onnx"
+        fake_onnx.write_bytes(b"ONNX_MOCK_BYTES")
+
+        with patch.object(sys, "frozen", True, create=True), \
+             patch.object(sys, "_MEIPASS", str(fake_bundle), create=True):
+            resolved_frozen = resolve_model_path("models/hey_addy_phase1c3_candidate.onnx")
+            assert resolved_frozen == fake_onnx
+            assert resolved_frozen.is_file()
+
 
 
 class TestLoggingInfrastructure:

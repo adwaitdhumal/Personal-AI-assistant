@@ -16,6 +16,7 @@ from src.utils.paths import (
     get_resource_path,
     is_frozen,
     resolve_database_path,
+    resolve_model_path,
 )
 
 __all__ = [
@@ -32,4 +33,5 @@ __all__ = [
     "get_resource_path",
     "is_frozen",
     "resolve_database_path",
+    "resolve_model_path",
 ]

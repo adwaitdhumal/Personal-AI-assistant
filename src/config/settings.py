@@ -171,6 +171,9 @@ class WakeWordSettings(BaseSettings):
             elif thresh is None and sens is None:
                 data["sensitivity"] = 0.55
                 data["threshold"] = 0.55
+            if getattr(sys, "frozen", False) or os.getenv("APP_ENV", "").lower() == "production":
+                if data.get("detector") == "mock":
+                    data["detector"] = "openwakeword"
         return data
 
     @property
@@ -278,6 +281,16 @@ class AppSettings(BaseSettings):
         if isinstance(v, str):
             return v.lower()
         return v
+
+    @model_validator(mode="after")
+    def _enforce_frozen_production(self) -> AppSettings:
+        """Enforce strict production invariants when running packaged/frozen."""
+        if getattr(sys, "frozen", False):
+            if self.app_env != Environment.PRODUCTION:
+                object.__setattr__(self, "app_env", Environment.PRODUCTION)
+            if self.app_debug:
+                object.__setattr__(self, "app_debug", False)
+        return self
 
     @property
     def is_development(self) -> bool:

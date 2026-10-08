@@ -17,7 +17,9 @@ repo_root = Path(SPECPATH).parent.resolve()
 # Collect extra data files
 datas = [
     (str(repo_root / "assets"), "assets"),
-    (str(repo_root / "models"), "models"),
+    (str(repo_root / "models" / "hey_addy_phase1c3_candidate.onnx"), "models"),
+    (str(repo_root / "models" / "hey_addy.onnx"), "models"),
+    (str(repo_root / "models" / "README.md"), "models"),
 ]
 
 # Collect dynamic libraries and hidden imports for complex native packages

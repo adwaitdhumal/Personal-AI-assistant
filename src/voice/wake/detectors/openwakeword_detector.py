@@ -9,6 +9,7 @@ import wave
 from typing import Any
 
 from src.config.logging import get_logger
+from src.utils.paths import resolve_model_path
 from src.voice.interfaces.models import AudioData
 from src.voice.wake.interfaces.detector import WakeWordDetector
 from src.voice.wake.interfaces.exceptions import (
@@ -110,25 +111,30 @@ class OpenWakeWordDetector:
                 f"{sorted(BUILTIN_PRETRAINED_MODELS)}."
             )
 
-        if self._model_path and not os.path.isfile(self._model_path):
+        resolved_path = resolve_model_path(self._model_path) if self._model_path else None
+        target_model_file = str(resolved_path) if resolved_path else None
+
+        if target_model_file and not os.path.isfile(target_model_file):
             self._state = WakeWordState.ERROR
             raise WakeWordConfigError(
                 f"Configured wake word model file does not exist: {self._model_path}"
             )
 
         try:
-            target_model = self._model_path if self._model_path else norm_phrase.replace(" ", "_")
+            target_model = target_model_file if target_model_file else norm_phrase.replace(" ", "_")
 
             # Verify and log model SHA-256 for provenance
-            if self._model_path and os.path.isfile(self._model_path):
+            if target_model_file and os.path.isfile(target_model_file):
                 import hashlib
-                with open(self._model_path, "rb") as mf:
+                with open(target_model_file, "rb") as mf:
                     model_sha256 = hashlib.sha256(mf.read()).hexdigest()
+                is_champion = (model_sha256 == "882902a0ff4a0fd80e913fe43b60c3b438da95c0199c882415b83fdb0ebecd6d")
                 self._logger.info(
                     "openwakeword_model_verified",
                     phrase=self._phrase,
-                    model_path=self._model_path,
+                    model_path=target_model_file,
                     sha256=model_sha256,
+                    champion_verified=is_champion,
                 )
 
             self._model = OWWModel(

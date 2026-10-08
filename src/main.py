@@ -27,6 +27,7 @@ from src.utils.paths import (
     get_log_dir,
     get_model_dir,
     is_frozen,
+    resolve_model_path,
 )
 
 logger = get_logger("main")
@@ -243,22 +244,42 @@ def run_health_check(as_json: bool = False) -> int:
     # Strictly checks for custom model without faking or falling back to mock detector
     custom_model_found = False
     custom_model_path: str | None = None
-    candidate_paths = [
-        settings.wake_word.model_path,
-        get_model_dir() / "hey_addy.onnx",
-        Path("models/hey_addy.onnx"),
-    ]
-    for cp in candidate_paths:
-        if cp and Path(cp).is_file():
-            custom_model_found = True
-            custom_model_path = str(Path(cp).resolve())
-            break
+    model_sha256: str | None = None
+    is_champion = False
 
-    if custom_model_found:
+    resolved = resolve_model_path(settings.wake_word.model_path)
+    if resolved and resolved.is_file():
+        custom_model_found = True
+        custom_model_path = str(resolved.resolve())
+    else:
+        for fallback in [
+            "models/hey_addy_phase1c3_candidate.onnx",
+            "models/hey_addy.onnx",
+        ]:
+            rf = resolve_model_path(fallback)
+            if rf and rf.is_file():
+                custom_model_found = True
+                custom_model_path = str(rf.resolve())
+                break
+
+    if custom_model_found and custom_model_path:
+        import hashlib
+        try:
+            with open(custom_model_path, "rb") as mf:
+                model_sha256 = hashlib.sha256(mf.read()).hexdigest()
+            is_champion = (model_sha256 == "882902a0ff4a0fd80e913fe43b60c3b438da95c0199c882415b83fdb0ebecd6d")
+        except Exception:
+            pass
+
         capability_results["wake_word_model"] = {
             "status": "AVAILABLE",
             "model_path": custom_model_path,
             "phrase": settings.wake_word.phrase,
+            "sha256": model_sha256,
+            "champion_verified": is_champion,
+            "threshold": getattr(settings.wake_word, "effective_threshold", 0.55),
+            "temporal_frames": getattr(settings.wake_word, "temporal_verification_frames", 4),
+            "cooldown_frames": getattr(settings.wake_word, "cooldown_frames", 12),
         }
     else:
         capability_results["wake_word_model"] = {

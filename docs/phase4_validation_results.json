@@ -1,0 +1,155 @@
+{
+  "configuration_audit": {
+    "app_name": "PersonalAIAssistant",
+    "environment": "development",
+    "phrase": "Hey Addy",
+    "effective_threshold": 0.55,
+    "temporal_frames": 4,
+    "cooldown_frames": 12,
+    "cooldown_seconds": 1.0,
+    "model_path": "models/hey_addy_phase1c3_candidate.onnx",
+    "appdata_storage": "C:\\Users\\Neelam\\AppData\\Local\\PersonalAI",
+    "log_path": "C:\\Users\\Neelam\\AppData\\Local\\PersonalAI\\logs\\app.log",
+    "database_path": "C:\\Users\\Neelam\\AppData\\Local\\PersonalAI\\data\\memory.db"
+  },
+  "release_audit": {
+    "exe_path": "G:\\Personal AI assistant\\dist\\PersonalAI\\PersonalAI.exe",
+    "exe_size_mb": 55.32,
+    "exe_sha256": "e6de42f8a043c8a6f08a1246b28082c771e1e795a929a16cd8790b6953237138",
+    "installer_path": "G:\\Personal AI assistant\\dist\\PersonalAI-Setup-0.1.0.exe",
+    "installer_size_mb": 157.15,
+    "installer_sha256": "28bfc7115d9d9f56a32826bf29b85d5cd85e7fa895aef493d12d642afdd35ec2",
+    "bundled_champion_sha256": "882902a0ff4a0fd80e913fe43b60c3b438da95c0199c882415b83fdb0ebecd6d",
+    "bundled_baseline_sha256": "a795017ec395ce76faaf043afef94b4adece3a4d927b5dca3ecb91897e874f17",
+    "forbidden_artifacts_count": 0
+  },
+  "installation_audit": {
+    "installed_exe": "C:\\Users\\Neelam\\AppData\\Local\\Programs\\PersonalAI\\PersonalAI.exe",
+    "installed_champion_model": "C:\\Users\\Neelam\\AppData\\Local\\Programs\\PersonalAI\\_internal\\models\\hey_addy_phase1c3_candidate.onnx",
+    "installed_champion_hash": "882902a0ff4a0fd80e913fe43b60c3b438da95c0199c882415b83fdb0ebecd6d"
+  },
+  "production_health_check": {
+    "is_frozen": true,
+    "core_healthy": true,
+    "environment": "production",
+    "tool_count": 19,
+    "wake_word_check": {
+      "status": "AVAILABLE",
+      "model_path": "C:\\Users\\Neelam\\AppData\\Local\\Programs\\PersonalAI\\_internal\\models\\hey_addy_phase1c3_candidate.onnx",
+      "phrase": "Hey Addy",
+      "sha256": "882902a0ff4a0fd80e913fe43b60c3b438da95c0199c882415b83fdb0ebecd6d",
+      "champion_verified": true,
+      "threshold": 0.55,
+      "temporal_frames": 4,
+      "cooldown_frames": 12
+    }
+  },
+  "wake_word_validation": {
+    "positive_recall": 0.96875,
+    "positive_hits": 31,
+    "positive_total": 32,
+    "distractors": {
+      "Hey Abby": {
+        "max_confidence": 0.8818,
+        "triggered": false,
+        "status": "REJECTED (PASS)"
+      },
+      "Hey Andy": {
+        "max_confidence": 0.5708,
+        "triggered": false,
+        "status": "REJECTED (PASS)"
+      },
+      "Hey Eddie": {
+        "max_confidence": 0.0992,
+        "triggered": false,
+        "status": "REJECTED (PASS)"
+      },
+      "Heavy": {
+        "max_confidence": 0.9918,
+        "triggered": false,
+        "status": "REJECTED (PASS)"
+      },
+      "Addy": {
+        "max_confidence": 0.9787,
+        "triggered": false,
+        "status": "REJECTED (PASS)"
+      },
+      "Headache": {
+        "max_confidence": 0.9986,
+        "triggered": true,
+        "status": "TRIGGERED"
+      },
+      "Hey Buddy": {
+        "max_confidence": 0.0014,
+        "triggered": false,
+        "status": "REJECTED (PASS)"
+      },
+      "Hey Siri": {
+        "max_confidence": 0.4113,
+        "triggered": false,
+        "status": "REJECTED (PASS)"
+      },
+      "Hey Google": {
+        "max_confidence": 0.0002,
+        "triggered": false,
+        "status": "REJECTED (PASS)"
+      },
+      "Ready": {
+        "max_confidence": 0.0163,
+        "triggered": false,
+        "status": "REJECTED (PASS)"
+      }
+    },
+    "distractor_false_triggers": 1
+  },
+  "tts_self_trigger": {
+    "trials": 5,
+    "self_triggers": 0,
+    "status": "PASS (0 self-triggers)"
+  },
+  "lifecycle_stability": {
+    "lifecycle_passes": 10,
+    "lifecycle_total": 10,
+    "cancellation_verified": true,
+    "illegal_transition_blocked": true
+  },
+  "security_regression": {
+    "registered_tool_count": 19,
+    "arbitrary_execution_tools_found": 0,
+    "privileged_confirmation_enforced": true,
+    "safe_tools_allowed": true
+  },
+  "privacy_validation": {
+    "wake_word_framework": "openwakeword / ONNX Runtime CPU",
+    "onnx_providers": [
+      "AzureExecutionProvider",
+      "CPUExecutionProvider"
+    ],
+    "passive_audio_cloud_streaming": false,
+    "passive_audio_persisted_to_disk": false,
+    "secrets_redacted_in_health_check": true
+  },
+  "resource_stability": {
+    "rss_initial_mb": 230.14,
+    "rss_final_mb": 266.42,
+    "rss_delta_mb": 36.29,
+    "cpu_final_percent": 0.0,
+    "thread_count": 19,
+    "asyncio_tasks_count": 1
+  },
+  "failure_injection": {
+    "1_missing_wake_model": "PASS (Clean WakeWordConfigError caught)",
+    "2_invalid_wake_model": "PASS (Model loading error handled gracefully)",
+    "3_microphone_unavailable": "PASS (Handled gracefully with exception)",
+    "4_microphone_empty_audio": "PASS (Handled cleanly as empty audio)",
+    "5_stt_unavailable": "PASS (STT error intercepted cleanly)",
+    "6_tts_unavailable": "PASS (TTS error caught without deadlock)",
+    "7_llm_unavailable": "PASS (LLM error captured cleanly)",
+    "8_web_search_unavailable": "PASS (Contained in tool result, no assistant crash)",
+    "9_permission_denied": "PASS (Privileged tool policy enforced cleanly)",
+    "10_shutdown_during_listening": "PASS (Clean state reset to IDLE)",
+    "11_shutdown_during_processing": "PASS (Clean state reset to IDLE)",
+    "12_shutdown_during_tts": "PASS (Clean state reset to IDLE)"
+  },
+  "classification": "PASS \u2014 READY FOR PHASE 5"
+}
