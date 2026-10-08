@@ -70,6 +70,8 @@ class DesktopApp:
         self._is_running = False
         self._active_plan_cancellation: Optional[asyncio.Event] = None
         self._close_to_tray = True
+        self._hands_free_task: Any = None
+        self._hands_free_stop_event: Optional[asyncio.Event] = None
 
     @property
     def is_running(self) -> bool:
@@ -460,6 +462,58 @@ class DesktopApp:
         if self.activation_controller:
             self.activation_controller.on_voice_state_changed(old_state, new_state, reason=reason)
 
+    def start_hands_free_listening(self) -> None:
+        """Start continuous background hands-free wake word listening loop."""
+        if not self.voice_assistant or not self.voice_assistant.wake_detector:
+            logger.info("hands_free_start_skipped_no_detector")
+            return
+        if self._hands_free_task and not self._hands_free_task.done():
+            logger.debug("hands_free_already_running")
+            return
+
+        self._hands_free_stop_event = asyncio.Event()
+
+        async def _hands_free_worker() -> None:
+            logger.info("hands_free_background_loop_started")
+            try:
+                async for turn_result in self.voice_assistant.run_hands_free(
+                    stop_event=self._hands_free_stop_event,
+                    command_duration=self.settings.wake_word.command_timeout,
+                ):
+                    if turn_result and (turn_result.transcription or turn_result.response_text):
+                        logger.info(
+                            "hands_free_turn_completed",
+                            transcription=turn_result.transcription,
+                            response_len=len(turn_result.response_text),
+                        )
+                        if self.window:
+                            self.async_bridge.call_on_ui(
+                                lambda r=turn_result: self._display_hands_free_turn(r)
+                            )
+            except asyncio.CancelledError:
+                logger.info("hands_free_worker_cancelled")
+            except Exception as exc:
+                logger.error("hands_free_worker_error", error=str(exc))
+
+        self._hands_free_task = self.async_bridge.run_coroutine(_hands_free_worker())
+
+    def stop_hands_free_listening(self) -> None:
+        """Stop continuous background hands-free wake word listening loop."""
+        if self._hands_free_stop_event:
+            self._hands_free_stop_event.set()
+        if self._hands_free_task and not self._hands_free_task.done():
+            self._hands_free_task.cancel()
+        logger.info("hands_free_background_loop_stopped")
+
+    def _display_hands_free_turn(self, turn_result: Any) -> None:
+        """Display completed voice turn results in the conversation window."""
+        if not self.window:
+            return
+        if getattr(turn_result, "transcription", None):
+            self.window.add_message("user", turn_result.transcription)
+        if getattr(turn_result, "response_text", None):
+            self.window.add_message("assistant", turn_result.response_text)
+
     # ------------------ Dialogs & Navigation ------------------
 
     def open_memory_dialog(self) -> None:
@@ -520,7 +574,8 @@ class DesktopApp:
         self._is_running = False
         logger.info("application_shutdown_started")
 
-        # 1. Cancel active plan
+        # 1. Stop Hands-free listening and active plan
+        self.stop_hands_free_listening()
         if self._active_plan_cancellation:
             self._active_plan_cancellation.set()
 

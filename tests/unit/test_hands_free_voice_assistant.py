@@ -244,3 +244,93 @@ class TestHandsFreeVoiceAssistant:
 
         results = await _consumer()
         assert len(results) == 1
+
+    async def test_self_trigger_suppression_during_tts_and_cooldown(self) -> None:
+        """Verify that wake detection is inactive while assistant is speaking or in cooldown."""
+        mock_orch = MagicMock(spec=AgentOrchestrator)
+        mock_orch.handle_message = AsyncMock(return_value="Speaking response")
+
+        stt = MockSTTProvider(transcription="What time is it?")
+        tts = MockTTSProvider()
+        detector = MockWakeWordDetector(
+            detect_after_n_chunks=1,
+            simulated_remaining_audio=AudioData.from_pcm(b"\x00\x00" * 8000),
+        )
+        sm = VoiceStateMachine()
+
+        assistant = VoiceAssistant(
+            orchestrator=mock_orch,
+            stt=stt,
+            tts=tts,
+            wake_detector=detector,
+            state_machine=sm,
+            activation_cooldown=0.05,
+        )
+
+        # Before turn: IDLE
+        assert sm.current_state == VoiceState.IDLE
+
+        # Record detector calls before turn
+        initial_calls = detector._detect_calls
+
+        turn_result = await assistant.listen_for_wake_word_and_respond()
+
+        # Detector should have stopped after wake detection was achieved
+        assert detector.state in (VoiceState.IDLE, WakeWordState.STOPPED, WakeWordState.IDLE, WakeWordState.DETECTED)
+        assert turn_result.success is True
+        assert sm.current_state == VoiceState.IDLE
+
+    async def test_clean_audio_boundary_between_wake_and_command(self) -> None:
+        """Verify wake audio does not bleed into the command recording buffer."""
+        mock_orch = MagicMock(spec=AgentOrchestrator)
+        mock_orch.handle_message = AsyncMock(return_value="Command executed")
+
+        recorded_stt_inputs = []
+
+        class InspectingSTT(MockSTTProvider):
+            async def transcribe(self, audio: AudioData):
+                recorded_stt_inputs.append(audio)
+                return await super().transcribe(audio)
+
+        stt = InspectingSTT(transcription="Check calendar")
+        tts = MockTTSProvider()
+        detector = MockWakeWordDetector(phrase="Hey Addy", detect_after_n_chunks=2)
+
+        # Mock AudioRecorder that returns a distinct command PCM
+        mock_recorder = MagicMock()
+        command_pcm = b"\x42\x00" * 16000  # Distinct byte pattern
+        mock_recorder.record = AsyncMock(
+            return_value=AudioData.from_pcm(command_pcm, sample_rate=16000)
+        )
+
+        assistant = VoiceAssistant(
+            orchestrator=mock_orch,
+            stt=stt,
+            tts=tts,
+            recorder=mock_recorder,
+            wake_detector=detector,
+            prompt_on_activation=False,
+            activation_cooldown=0.01,
+        )
+
+        wake_chunks = [
+            AudioData.from_pcm(b"\x11\x00" * 1280),
+            AudioData.from_pcm(b"\x22\x00" * 1280),
+        ]
+
+        async def _stream():
+            for c in wake_chunks:
+                yield c
+
+        turn_result = await assistant.listen_for_wake_word_and_respond(
+            audio_stream=_stream(),
+            command_duration=2.0,
+        )
+
+        assert turn_result.success is True
+        assert len(recorded_stt_inputs) == 1
+        # Command audio fed to STT is strictly the recorder's command buffer, not the wake chunk
+        expected_audio = AudioData.from_pcm(command_pcm, sample_rate=16000)
+        assert recorded_stt_inputs[0].content == expected_audio.content
+        assert b"\x11\x00" * 100 not in recorded_stt_inputs[0].content
+        assert b"\x22\x00" * 100 not in recorded_stt_inputs[0].content

@@ -133,6 +133,11 @@ class MockWakeWordDetector:
         self._detections_count = 0
         self._state = WakeWordState.IDLE
 
+    def close(self) -> None:
+        """Synchronously release resources."""
+        self.reset()
+        self._state = WakeWordState.STOPPED
+
 
 # Verify protocol conformance at module import
 assert isinstance(MockWakeWordDetector(), WakeWordDetector)

@@ -287,3 +287,99 @@ class TestWakeWordFactory:
         """Verify unsupported detector name raises ValueError."""
         with pytest.raises(ValueError, match="Unsupported wake word detector: 'porcupine_cloud'"):
             create_wake_word_detector(detector="porcupine_cloud")
+
+    def test_phase2_settings_defaults(self) -> None:
+        """Verify Phase 2 validated defaults in WakeWordSettings."""
+        settings = WakeWordSettings()
+        assert settings.phrase == "Hey Addy"
+        assert settings.sensitivity == 0.55
+        assert settings.effective_threshold == 0.55
+        assert settings.temporal_verification_frames == 4
+        assert settings.cooldown_frames == 12
+        assert settings.cooldown_seconds == 1.0
+        assert settings.model_path == "models/hey_addy_phase1c3_candidate.onnx"
+
+    async def test_phase2_temporal_verification_four_frames(self) -> None:
+        """Verify T=4 requires exactly 4 consecutive hits above 0.55."""
+        detector = OpenWakeWordDetector(
+            config=WakeWordConfig(
+                phrase="Hey Addy",
+                sensitivity=0.55,
+                temporal_verification_frames=4,
+                cooldown_frames=12,
+            )
+        )
+        detector._state = WakeWordState.LISTENING
+        mock_model = MagicMock()
+        mock_model.predict.return_value = {"hey_addy": 0.65}
+        detector._model = mock_model
+
+        chunk = AudioData.from_pcm(b"\x00\x00" * 1280)
+
+        # Frames 1-3: below T=4 requirement
+        for i in range(1, 4):
+            res = await detector.detect(chunk)
+            assert res.detected is False
+            assert detector._consecutive_hits == i
+
+        # Frame 4: hits T=4 threshold
+        res4 = await detector.detect(chunk)
+        assert res4.detected is True
+        assert res4.confidence == 0.65
+        assert detector.state == WakeWordState.DETECTED
+        assert detector._consecutive_hits == 0
+        assert detector._cooldown_remaining_frames == 12
+
+    async def test_phase2_cooldown_frame_suppression(self) -> None:
+        """Verify 12 frames of cooldown suppress wake detection following a trigger."""
+        detector = OpenWakeWordDetector(
+            config=WakeWordConfig(
+                phrase="Hey Addy",
+                sensitivity=0.55,
+                temporal_verification_frames=1,
+                cooldown_frames=12,
+            )
+        )
+        detector._state = WakeWordState.LISTENING
+        mock_model = MagicMock()
+        mock_model.predict.return_value = {"hey_addy": 0.80}
+        detector._model = mock_model
+
+        chunk = AudioData.from_pcm(b"\x00\x00" * 1280)
+
+        # Trigger detection
+        res = await detector.detect(chunk)
+        assert res.detected is True
+        assert detector._cooldown_remaining_frames == 12
+
+        # Reset state to LISTENING for next loop
+        detector._state = WakeWordState.LISTENING
+
+        # Next 12 frames must be suppressed
+        for frame in range(12):
+            res = await detector.detect(chunk)
+            assert res.detected is False
+            assert detector._cooldown_remaining_frames == 11 - frame
+
+        # Frame 13: cooldown is now 0, detection fires again
+        res = await detector.detect(chunk)
+        assert res.detected is True
+
+    def test_model_provenance_and_rollback_preservation(self) -> None:
+        """Verify champion model and baseline rollback model hashes match frozen specs."""
+        import hashlib
+        import os
+
+        # 1. Candidate champion model
+        candidate_path = "models/hey_addy_phase1c3_candidate.onnx"
+        assert os.path.isfile(candidate_path)
+        with open(candidate_path, "rb") as f:
+            candidate_sha256 = hashlib.sha256(f.read()).hexdigest()
+        assert candidate_sha256 == "882902a0ff4a0fd80e913fe43b60c3b438da95c0199c882415b83fdb0ebecd6d"
+
+        # 2. Production baseline (frozen rollback)
+        baseline_path = "models/hey_addy.onnx"
+        assert os.path.isfile(baseline_path)
+        with open(baseline_path, "rb") as f:
+            baseline_sha256 = hashlib.sha256(f.read()).hexdigest()
+        assert baseline_sha256 == "a795017ec395ce76faaf043afef94b4adece3a4d927b5dca3ecb91897e874f17"

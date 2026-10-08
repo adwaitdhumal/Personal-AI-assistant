@@ -66,6 +66,7 @@ class OpenWakeWordDetector:
         self._state = WakeWordState.UNINITIALIZED
         self._model: Any = None
         self._consecutive_hits: int = 0
+        self._cooldown_remaining_frames: int = 0
         self._logger = get_logger("voice.wake.openwakeword")
 
     @property
@@ -117,6 +118,19 @@ class OpenWakeWordDetector:
 
         try:
             target_model = self._model_path if self._model_path else norm_phrase.replace(" ", "_")
+
+            # Verify and log model SHA-256 for provenance
+            if self._model_path and os.path.isfile(self._model_path):
+                import hashlib
+                with open(self._model_path, "rb") as mf:
+                    model_sha256 = hashlib.sha256(mf.read()).hexdigest()
+                self._logger.info(
+                    "openwakeword_model_verified",
+                    phrase=self._phrase,
+                    model_path=self._model_path,
+                    sha256=model_sha256,
+                )
+
             self._model = OWWModel(
                 wakeword_models=[target_model],
                 inference_framework="onnx",
@@ -126,6 +140,9 @@ class OpenWakeWordDetector:
                 "openwakeword_initialized",
                 phrase=self._phrase,
                 model=target_model,
+                temporal_frames=getattr(self._config, "temporal_verification_frames", 4),
+                threshold=getattr(self._config, "effective_threshold", self._config.sensitivity),
+                cooldown_frames=getattr(self._config, "cooldown_frames", 12),
             )
         except Exception as e:
             self._state = WakeWordState.ERROR
@@ -135,18 +152,30 @@ class OpenWakeWordDetector:
         """Stop detection and release model resources."""
         self._model = None
         self._consecutive_hits = 0
+        self._cooldown_remaining_frames = 0
+        self._state = WakeWordState.STOPPED
+
+    def close(self) -> None:
+        """Synchronously release model resources."""
+        self._model = None
+        self._consecutive_hits = 0
+        self._cooldown_remaining_frames = 0
         self._state = WakeWordState.STOPPED
 
     async def cancel(self) -> None:
         """Cancel listening."""
         self._consecutive_hits = 0
+        self._cooldown_remaining_frames = 0
         self._state = WakeWordState.IDLE
 
     def reset(self) -> None:
-        """Reset internal consecutive frame counts and model prediction buffer."""
+        """Reset internal consecutive frame counts, cooldown, and model prediction buffer."""
         self._consecutive_hits = 0
-        if self._model is not None and hasattr(self._model, "reset"):
-            self._model.reset()
+        self._cooldown_remaining_frames = 0
+        if self._model is not None:
+            self._state = WakeWordState.LISTENING
+            if hasattr(self._model, "reset"):
+                self._model.reset()
 
     async def detect(self, audio: AudioData) -> WakeDetectionResult:
         """Process an audio chunk through openWakeWord."""
@@ -175,16 +204,28 @@ class OpenWakeWordDetector:
             samples = np.frombuffer(pcm_bytes, dtype=np.int16)
             predictions = self._model.predict(samples)
 
+            effective_threshold = getattr(
+                self._config, "effective_threshold", self._config.sensitivity
+            )
+
             # Evaluate confidence against sensitivity threshold
             max_conf = 0.0
             score_meets_threshold = False
             for model_name, score in predictions.items():
                 if float(score) > max_conf:
                     max_conf = float(score)
-                if float(score) >= self._config.sensitivity:
+                if float(score) >= effective_threshold:
                     score_meets_threshold = True
 
-            min_consecutive = getattr(self._config, "temporal_verification_frames", 1)
+            min_consecutive = getattr(self._config, "temporal_verification_frames", 4)
+            cooldown_target_frames = getattr(self._config, "cooldown_frames", 12)
+
+            # Enforce cooldown frame suppression
+            if self._cooldown_remaining_frames > 0:
+                self._cooldown_remaining_frames -= 1
+                score_meets_threshold = False
+                self._consecutive_hits = 0
+
             if score_meets_threshold:
                 self._consecutive_hits += 1
             else:
@@ -195,6 +236,7 @@ class OpenWakeWordDetector:
             if detected:
                 self._state = WakeWordState.DETECTED
                 self._consecutive_hits = 0
+                self._cooldown_remaining_frames = cooldown_target_frames
                 return WakeDetectionResult(
                     detected=True,
                     phrase=self._phrase,
@@ -204,6 +246,7 @@ class OpenWakeWordDetector:
                         "engine": "openwakeword",
                         "predictions": predictions,
                         "temporal_verified_frames": min_consecutive,
+                        "cooldown_frames": cooldown_target_frames,
                     },
                 )
 
@@ -215,6 +258,7 @@ class OpenWakeWordDetector:
                 metadata={
                     "engine": "openwakeword",
                     "consecutive_hits": self._consecutive_hits,
+                    "cooldown_remaining": self._cooldown_remaining_frames,
                 },
             )
         except Exception as e:

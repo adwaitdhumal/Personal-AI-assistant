@@ -36,18 +36,25 @@ def create_wake_word_detector(
     else:
         detector_type = kwargs.get("detector", settings.detector).lower().strip()
     phrase = kwargs.get("phrase", settings.phrase)
-    sensitivity = kwargs.get("sensitivity", settings.sensitivity)
+    sensitivity = kwargs.get(
+        "sensitivity",
+        kwargs.get("threshold", getattr(settings, "effective_threshold", settings.sensitivity)),
+    )
     cooldown = kwargs.get("cooldown_seconds", settings.cooldown_seconds)
+    cooldown_frames = kwargs.get(
+        "cooldown_frames", getattr(settings, "cooldown_frames", 12)
+    )
     model_path = kwargs.get("model_path", settings.model_path)
     temporal_verification = kwargs.get(
         "temporal_verification_frames",
-        getattr(settings, "temporal_verification_frames", 2),
+        getattr(settings, "temporal_verification_frames", 4),
     )
 
     config = WakeWordConfig(
         phrase=phrase,
         sensitivity=sensitivity,
         cooldown_seconds=cooldown,
+        cooldown_frames=cooldown_frames,
         model_path=model_path,
         enabled=settings.enabled,
         temporal_verification_frames=temporal_verification,

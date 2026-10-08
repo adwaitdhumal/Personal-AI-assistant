@@ -14,9 +14,9 @@ import os
 import sys
 from enum import Enum
 from functools import lru_cache
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -131,7 +131,7 @@ class WebSearchSettings(BaseSettings):
 
 
 class WakeWordSettings(BaseSettings):
-    """Wake-word detector configuration (M6)."""
+    """Wake-word detector configuration (M6 / M12 Phase 2)."""
 
     model_config = SettingsConfigDict(
         env_prefix="WAKE_WORD_",
@@ -139,16 +139,44 @@ class WakeWordSettings(BaseSettings):
     )
 
     enabled: bool = True
-    detector: str = "mock"  # "mock", "openwakeword"
+    detector: str = Field(
+        default_factory=lambda: (
+            "openwakeword"
+            if (getattr(sys, "frozen", False) or os.getenv("APP_ENV", "").lower() == "production")
+            else "mock"
+        )
+    )  # "mock", "openwakeword"
     phrase: str = "Hey Addy"
-    sensitivity: float = Field(default=0.5, ge=0.0, le=1.0)
-    cooldown_seconds: float = Field(default=2.0, ge=0.0, le=30.0)
-    model_path: str | None = None
+    sensitivity: float = Field(default=0.55, ge=0.0, le=1.0)
+    threshold: float | None = Field(default=None, ge=0.0, le=1.0)
+    cooldown_seconds: float = Field(default=1.0, ge=0.0, le=30.0)
+    cooldown_frames: int = Field(default=12, ge=1, le=100)
+    model_path: str | None = "models/hey_addy_phase1c3_candidate.onnx"
     device_index: int | None = None
     prompt_on_activation: bool = True
     activation_prompt_text: str = "Yes?"
     command_timeout: float = Field(default=5.0, ge=1.0, le=30.0)
-    temporal_verification_frames: int = Field(default=2, ge=1, le=10)
+    temporal_verification_frames: int = Field(default=4, ge=1, le=10)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _sync_threshold_and_sensitivity(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            thresh = data.get("threshold")
+            sens = data.get("sensitivity")
+            if thresh is not None and sens is None:
+                data["sensitivity"] = float(thresh)
+            elif sens is not None and thresh is None:
+                data["threshold"] = float(sens)
+            elif thresh is None and sens is None:
+                data["sensitivity"] = 0.55
+                data["threshold"] = 0.55
+        return data
+
+    @property
+    def effective_threshold(self) -> float:
+        """Effective confidence threshold for wake-word detection."""
+        return self.threshold if self.threshold is not None else self.sensitivity
 
 
 class VisionSettings(BaseSettings):

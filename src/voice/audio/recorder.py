@@ -19,10 +19,11 @@ class AudioRecorder:
         sample_rate: int = 16000,
         channels: int = 1,
         device: int | None = None,
+        device_index: int | None = None,
     ) -> None:
         self.sample_rate = sample_rate
         self.channels = channels
-        self.device = device
+        self.device = device if device is not None else device_index
 
     async def record(self, duration: float = 5.0) -> AudioData:
         """Record audio for a fixed duration in seconds.

@@ -13,8 +13,16 @@ from src.voice.interfaces.models import AudioData
 class AudioPlayer:
     """Plays in-memory AudioData through the host system speakers."""
 
-    def __init__(self, device: int | None = None) -> None:
-        self.device = device
+    def __init__(
+        self,
+        device: int | None = None,
+        sample_rate: int = 16000,
+        channels: int = 1,
+        device_index: int | None = None,
+    ) -> None:
+        self.device = device if device is not None else device_index
+        self.sample_rate = sample_rate
+        self.channels = channels
 
     async def play(self, audio: AudioData) -> None:
         """Play AudioData through the speaker.
