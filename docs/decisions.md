@@ -830,4 +830,40 @@ We adopt **PyInstaller `--onedir` directory distribution paired with an Inno Set
 - **Positive**: Instant application launch; zero temporary directory extraction lag; high native DLL stability; clean user-level installer; robust diagnostics written to AppData; zero external Python prerequisites for end users.
 - **Negative**: Uncompressed installed footprint is ~250–350 MB; unsigned binary will trigger Windows SmartScreen warning on first launch until an Authenticode certificate is configured in production CI/CD.
 
+---
+
+## ADR-035: Production Wake-Word Architecture & Hands-Free Runtime Integration (M12)
+
+### Status
+Accepted
+
+### Context
+Milestone 12 transitions the assistant from push-to-talk voice interactions (M2) into a production-grade, always-on, hands-free assistant experience ("Hey Addy"). This requires solving critical operational challenges:
+1. High wake recall ($\ge 95\%$) across diverse accents, whispering, distant speech, and rapid cadences.
+2. Ultra-low false activation rates ($\le 1.0\text{ FA/hr}$) to avoid accidental activations during conversation, television, or podcasts.
+3. Total privacy: zero audio streaming to external networks during passive listening.
+4. Immunity to acoustic echo / TTS self-triggering (the assistant speaking "Hey Addy" must not re-trigger itself).
+5. Low CPU ($< 2\%$) and low memory overhead without thread or asyncio task leaks.
+
+### Decision
+We standardize on the following production wake-word architecture:
+1. **Engine**: `openWakeWord` with local ONNX Runtime (`CPUExecutionProvider`).
+2. **Model**: Canonical champion model `models/hey_addy_phase1c3_candidate.onnx` (`SHA-256: 882902a0ff4a0fd80e913fe43b60c3b438da95c0199c882415b83fdb0ebecd6d`), trained with targeted hard-negative mining against minimal-pair phonetic distractors.
+3. **Temporal Filtering & Debounce**:
+   - Operating threshold: `0.55`.
+   - Temporal confirmation window: $T = 4$ consecutive frames ($240\text{ ms}$).
+   - Activation refractory cooldown: `12` frames ($\sim 960\text{ ms}$).
+   - Post-TTS echo suppression cooldown: `1.0\text{ s}` after audio playback terminates.
+4. **Hands-Free State Flow**:
+   - Passive Listening $\rightarrow$ Wake Detected $\rightarrow$ Ambient UI $\rightarrow$ Command Listening $\rightarrow$ STT $\rightarrow$ Orchestrator $\rightarrow$ TTS $\rightarrow$ Cooldown $\rightarrow$ Passive Listening.
+5. **Production Invariants**:
+   - Zero mock detector fallback in production or frozen bundles.
+   - Dynamic path resolution via `resolve_model_path()` locating bundled models in `_internal/models/` or AppData.
+   - Retaining baseline rollback model `models/hey_addy.onnx` (`SHA-256: a795017ec395ce76faaf043afef94b4adece3a4d927b5dca3ecb91897e874f17`).
+
+### Consequences
+- **Positive**: 100% passive listening privacy; $1.00\text{ FA/hr}$ false activation rate on unseen audio and live physical mic; zero self-activation during TTS playback; clean recovery on failure; sub-15ms inference latency on CPU.
+- **Negative**: Certain extreme phonetic minimal pairs (`Headache`) require high temporal consistency to differentiate; physical microphone input sensitivity depends on host OS gain levels.
+
+
 

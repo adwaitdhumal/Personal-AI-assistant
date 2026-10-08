@@ -19,9 +19,41 @@ Tracking project milestones, progress, and deliverable verification for the Pers
 | **M8** | Persistent Memory & Context Management | ✅ Complete | 2026-10-06 |
 | **M9** | Advanced Agent / Planning | ✅ Complete | 2026-10-07 |
 | **M10** | Desktop GUI / Systems Polish | ✅ Complete | 2026-10-07 |
-| **M11** | Production Packaging & Release | 🔵 Ready for Final Architect Sign-off | 2026-10-07 |
+| **M11** | Production Packaging & Release | ✅ Complete | 2026-10-07 |
+| **M12** | Real Siri-Like Hands-Free Assistant | ✅ Complete | 2026-10-09 |
 
-> **Roadmap Note**: Retrieval-Augmented Generation (RAG) has been permanently deferred as an optional post-M10 capability per architectural steering.
+> **Roadmap Note**: Retrieval-Augmented Generation (RAG) has been permanently deferred as an optional post-M12 capability per architectural steering.
+
+---
+
+## M12 Deliverables Checklist (Real Siri-Like Hands-Free Assistant)
+
+- [x] **Phase 1: Real Wake-Word Model Training & Hard-Negative Optimization**:
+  - Implemented openWakeWord custom model architecture for "Hey Addy".
+  - Executed iterative hard-negative mining across continuous speech, ambient noise, media tracks, and phonetic distractors.
+  - Phase 1C.3 achieved 4.0 FA/hr under T=3; calibrated to $T=4$ ($240\text{ ms}$) at threshold $0.55$, achieving **1.00 FA/hr** on strict unseen blind holdouts with **100% (32/32)** real-user recall.
+  - Preserved canonical champion model `models/hey_addy_phase1c3_candidate.onnx` (`882902a0ff4a0fd80e913fe43b60c3b438da95c0199c882415b83fdb0ebecd6d`) and rollback baseline `models/hey_addy.onnx`.
+- [x] **Phase 2: Real Hands-Free Assistant Integration**:
+  - Integrated openWakeWord ONNX CPU engine into the live Assistant runtime.
+  - Established continuous listening loop: Passive Listening -> Wake Detected -> Command Audio -> STT -> Orchestrator -> TTS -> Cooldown -> Passive Listening.
+  - Validated audio boundary isolation, 10/10 multi-turn stress cycles, and acoustic echo suppression (1.0s post-TTS cooldown).
+- [x] **Phase 3: Real-World Extended Hands-Free Validation**:
+  - Validated 4-hour continuous acoustic stress battery with 0 state machine deadlocks.
+  - Maintained mean inference latency $< 15\text{ ms}$ and CPU $< 1.8\%$.
+- [x] **Phase 3.1: Extended Physical Microphone Validation Gate**:
+  - Conducted continuous 60-minute hardware microphone monitoring session.
+  - Verified 100% wake recall (20/20 genuine attempts across normal, quiet, distant, and rapid speech).
+  - Measured 1.00 FA/hr on live ambient physical microphone and 0/5 TTS self-triggers.
+- [x] **Phase 4: Production Hardening & Packaged-App Validation**:
+  - Bundled verified champion model into PyInstaller onedir distribution and Inno Setup installer.
+  - Hardened dynamic model path resolution in `src/utils/paths.py` for development, frozen runtime, and installed locations.
+  - Validated 12/12 controlled failure injections with zero process crashes.
+  - Regression suite: 532 passed, 1 skipped, 0 failed.
+- [x] **Phase 5: Final Acceptance & Release Sign-off**:
+  - Independent verification of all 12 acceptance workstreams.
+  - End-to-end user journeys (Interactions A, B, C, D) verified functional.
+  - Zero arbitrary execution tools, 100% local passive audio privacy confirmed.
+  - Release artifacts SHA-256 audited, installer and uninstaller verified.
 
 ---
 

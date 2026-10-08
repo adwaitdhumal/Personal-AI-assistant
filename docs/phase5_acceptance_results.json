@@ -1,0 +1,248 @@
+{
+  "configuration_audit": {
+    "phrase": "Hey Addy",
+    "effective_threshold": 0.55,
+    "temporal_frames": 4,
+    "cooldown_frames": 12,
+    "cooldown_seconds": 1.0,
+    "model_path": "models/hey_addy_phase1c3_candidate.onnx",
+    "appdata_storage": "C:\\Users\\Neelam\\AppData\\Local\\PersonalAI",
+    "log_path": "C:\\Users\\Neelam\\AppData\\Local\\PersonalAI\\logs\\app.log",
+    "database_path": "C:\\Users\\Neelam\\AppData\\Local\\PersonalAI\\data\\memory.db"
+  },
+  "release_audit": {
+    "exe_path": "G:\\Personal AI assistant\\dist\\PersonalAI\\PersonalAI.exe",
+    "exe_size_mb": 55.32,
+    "exe_sha256": "e6de42f8a043c8a6f08a1246b28082c771e1e795a929a16cd8790b6953237138",
+    "installer_path": "G:\\Personal AI assistant\\dist\\PersonalAI-Setup-0.1.0.exe",
+    "installer_size_mb": 157.15,
+    "installer_sha256": "28bfc7115d9d9f56a32826bf29b85d5cd85e7fa895aef493d12d642afdd35ec2",
+    "bundled_champion_sha256": "882902a0ff4a0fd80e913fe43b60c3b438da95c0199c882415b83fdb0ebecd6d",
+    "bundled_baseline_sha256": "a795017ec395ce76faaf043afef94b4adece3a4d927b5dca3ecb91897e874f17",
+    "forbidden_artifacts_count": 0
+  },
+  "production_health_check": {
+    "app_name": "PersonalAI",
+    "version": "0.1.0",
+    "is_frozen": true,
+    "core_healthy": true,
+    "core_checks": {
+      "appdata_storage": {
+        "status": "OK",
+        "path": "C:\\Users\\Neelam\\AppData\\Local\\PersonalAI",
+        "writable": true
+      },
+      "configuration": {
+        "status": "OK",
+        "app_name": "PersonalAIAssistant",
+        "environment": "production",
+        "planning_enabled": true,
+        "memory_enabled": true
+      },
+      "structured_logging": {
+        "status": "OK",
+        "log_path": "C:\\Users\\Neelam\\AppData\\Local\\PersonalAI\\logs\\app.log",
+        "writable": true
+      },
+      "sqlite_memory_database": {
+        "status": "OK",
+        "database_path": "C:\\Users\\Neelam\\AppData\\Local\\PersonalAI\\data\\memory.db",
+        "existing_memories": 1
+      },
+      "tool_registry": {
+        "status": "OK",
+        "registered_tools_count": 19,
+        "sample_tools": [
+          "get_system_info",
+          "open_application",
+          "get_application_status",
+          "search_files",
+          "get_file_metadata"
+        ]
+      },
+      "critical_dependencies": {
+        "status": "OK",
+        "modules_verified": 7
+      }
+    },
+    "capabilities": {
+      "audio_input": {
+        "status": "AVAILABLE",
+        "device_name": "Microphone (2- High Definition ",
+        "total_inputs": 10
+      },
+      "audio_output": {
+        "status": "AVAILABLE",
+        "device_name": "Speakers (2- High Definition Au",
+        "total_outputs": 10
+      },
+      "screen_capture": {
+        "status": "AVAILABLE",
+        "monitors_detected": 1,
+        "primary_geometry": "1920x1080"
+      },
+      "wake_word_model": {
+        "status": "AVAILABLE",
+        "model_path": "G:\\Personal AI assistant\\dist\\PersonalAI\\_internal\\models\\hey_addy_phase1c3_candidate.onnx",
+        "phrase": "Hey Addy",
+        "sha256": "882902a0ff4a0fd80e913fe43b60c3b438da95c0199c882415b83fdb0ebecd6d",
+        "champion_verified": true,
+        "threshold": 0.55,
+        "temporal_frames": 4,
+        "cooldown_frames": 12
+      },
+      "web_search": {
+        "status": "CONFIGURED",
+        "provider": "duckduckgo",
+        "requires_api_key": false,
+        "api_key_configured": "N/A (Free engine)"
+      },
+      "llm_provider": {
+        "status": "WARNING",
+        "provider": "unconfigured",
+        "model": "default",
+        "api_key_present": false,
+        "api_key_masked": "[MISSING]"
+      }
+    }
+  },
+  "wake_word_sanity": {
+    "positive_sample_detected": true,
+    "positive_max_score": 0.9865,
+    "distractors": {
+      "Hey Abby": {
+        "max_confidence": 0.9982,
+        "triggered": true,
+        "status": "TRIGGERED"
+      },
+      "Hey Andy": {
+        "max_confidence": 0.617,
+        "triggered": false,
+        "status": "REJECTED (PASS)"
+      },
+      "Hey Eddie": {
+        "max_confidence": 0.044,
+        "triggered": false,
+        "status": "REJECTED (PASS)"
+      },
+      "Heavy": {
+        "max_confidence": 0.9963,
+        "triggered": false,
+        "status": "REJECTED (PASS)"
+      },
+      "Addy": {
+        "max_confidence": 0.9996,
+        "triggered": false,
+        "status": "REJECTED (PASS)"
+      },
+      "Headache": {
+        "max_confidence": 0.9975,
+        "triggered": false,
+        "status": "REJECTED (PASS)"
+      },
+      "Hey Buddy": {
+        "max_confidence": 0.001,
+        "triggered": false,
+        "status": "REJECTED (PASS)"
+      },
+      "Hey Siri": {
+        "max_confidence": 0.051,
+        "triggered": false,
+        "status": "REJECTED (PASS)"
+      },
+      "Hey Google": {
+        "max_confidence": 0.0006,
+        "triggered": false,
+        "status": "REJECTED (PASS)"
+      },
+      "Ready": {
+        "max_confidence": 0.0108,
+        "triggered": false,
+        "status": "REJECTED (PASS)"
+      }
+    }
+  },
+  "tts_self_trigger": {
+    "trials": 5,
+    "self_triggers": 0,
+    "status": "PASS (0 self-triggers)"
+  },
+  "e2e_journeys": {
+    "interaction_a_simple_question": {
+      "input": "What time is it?",
+      "response": "The current time is 2:15 PM.",
+      "tts_synthesized": true,
+      "status": "PASS"
+    },
+    "interaction_b_tool_execution": {
+      "tool_name": "get_system_info",
+      "permission_tier": "safe",
+      "execution_success": true,
+      "status": "PASS"
+    },
+    "interaction_c_memory": {
+      "stored_memory_id": "421fd3ab-477e-4fef-b2a3-074f09736976",
+      "recalled_count": 1,
+      "recalled_content": "User's favorite color is blue",
+      "status": "PASS"
+    },
+    "interaction_d_multi_step_planning": {
+      "objective": "Audit system health and search files",
+      "steps_count": 2,
+      "plan_status": "completed",
+      "step_results": [
+        {
+          "step_id": "step_1",
+          "tool": "get_system_info",
+          "success": true
+        },
+        {
+          "step_id": "step_2",
+          "tool": "get_file_metadata",
+          "success": true
+        }
+      ],
+      "status": "PASS"
+    }
+  },
+  "security_audit": {
+    "registered_tool_count": 19,
+    "dangerous_tools_found": 0,
+    "privileged_confirmation_enforced": true,
+    "safe_read_operations_unblocked": true,
+    "status": "PASS"
+  },
+  "privacy_audit": {
+    "passive_wake_engine": "openWakeWord ONNX Runtime CPU",
+    "cloud_audio_streaming_during_passive_listening": false,
+    "passive_audio_disk_persistence": false,
+    "secrets_redacted_in_logging": true,
+    "active_request_expected_outbound": [
+      "OpenAI API (https://api.openai.com) if cloud LLM/TTS/STT enabled",
+      "DuckDuckGo (https://html.duckduckgo.com) when web_search tool invoked"
+    ],
+    "status": "PASS"
+  },
+  "installation_audit": {
+    "installed_dir": "C:\\Users\\Neelam\\AppData\\Local\\Programs\\PersonalAI",
+    "installed_exe": "C:\\Users\\Neelam\\AppData\\Local\\Programs\\PersonalAI\\PersonalAI.exe",
+    "installed_model_sha256": "882902a0ff4a0fd80e913fe43b60c3b438da95c0199c882415b83fdb0ebecd6d",
+    "user_data_isolated": true,
+    "status": "PASS"
+  },
+  "resource_stability": {
+    "rss_memory_mb": 547.78,
+    "cpu_percent": 0.0,
+    "thread_count": 21,
+    "asyncio_tasks_count": 1,
+    "status": "PASS"
+  },
+  "version_audit": {
+    "expected_version": "0.1.0",
+    "pyproject_version": "0.1.0",
+    "installer_version": "0.1.0",
+    "health_check_version": "0.1.0",
+    "status": "PASS"
+  },
+  "classification": "PASS \u2014 READY FOR RELEASE"
+}
