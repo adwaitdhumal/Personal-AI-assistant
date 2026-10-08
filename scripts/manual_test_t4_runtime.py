@@ -38,7 +38,7 @@ async def main():
     config = WakeWordConfig(
         phrase="Hey Addy",
         model_path=CANDIDATE_MODEL_PATH,
-        sensitivity=0.50,
+        sensitivity=0.55,
         temporal_verification_frames=4,
         cooldown_seconds=1.0,
     )
