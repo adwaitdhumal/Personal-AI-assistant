@@ -35,7 +35,7 @@ Tracking project milestones, progress, and deliverable verification for the Pers
   - Verified zero regression to wake-word model (`882902a0ff4a0fd80e913fe43b60c3b438da95c0199c882415b83fdb0ebecd6d`) or security policies.
 - [x] **Phase 1: Groq LLM Provider Integration**:
   - Implemented `GroqProvider` in `src/llm/providers/groq_provider.py` extending `OpenAIProvider`.
-  - Default Groq endpoint `https://api.groq.com/openai/v1` and model `llama3-70b-8192`.
+  - Default Groq endpoint `https://api.groq.com/openai/v1` and verified model `openai/gpt-oss-120b`.
   - Added `"groq"` provider branch in `create_llm_provider()` factory with `GROQ_API_KEY` fallback.
   - Exported `GroqProvider` in `src/llm/providers/__init__.py`.
   - Added Groq examples to `.env.example`.

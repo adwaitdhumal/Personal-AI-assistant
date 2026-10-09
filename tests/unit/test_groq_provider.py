@@ -23,7 +23,7 @@ from src.llm.providers.groq_provider import GroqProvider
 
 def _build_mock_completion_response(
     content: str = "Test response from Groq",
-    model: str = "llama3-70b-8192",
+    model: str = "openai/gpt-oss-120b",
     prompt_tokens: int = 12,
     completion_tokens: int = 20,
     finish_reason: str = "stop",
@@ -48,7 +48,7 @@ def _build_mock_completion_response(
 
 def _build_mock_stream_chunk(
     content: str = "",
-    model: str = "llama3-70b-8192",
+    model: str = "openai/gpt-oss-120b",
     finish_reason: str = "",
 ) -> MagicMock:
     """Build a mock OpenAI chat completion chunk for Groq streaming."""
@@ -70,11 +70,11 @@ class TestGroqProvider:
         provider = GroqProvider(api_key="gsk-test-key", client=mock_client)
         assert isinstance(provider, LLMProvider)
         assert provider.provider_name == "groq"
-        assert provider.model_name == "llama3-70b-8192"
+        assert provider.model_name == "openai/gpt-oss-120b"
 
     def test_default_constants(self) -> None:
         assert GroqProvider.DEFAULT_BASE_URL == "https://api.groq.com/openai/v1"
-        assert GroqProvider.DEFAULT_MODEL == "llama3-70b-8192"
+        assert GroqProvider.DEFAULT_MODEL == "openai/gpt-oss-120b"
 
     def test_custom_model_and_base_url(self) -> None:
         mock_client = MagicMock()
@@ -104,7 +104,7 @@ class TestGroqProvider:
         mock_client = MagicMock()
         mock_response = _build_mock_completion_response(
             content="Fast inference from Groq",
-            model="llama3-70b-8192",
+            model="openai/gpt-oss-120b",
             prompt_tokens=10,
             completion_tokens=20,
         )
@@ -119,7 +119,7 @@ class TestGroqProvider:
         response = await provider.complete(messages)
 
         assert response.content == "Fast inference from Groq"
-        assert response.model == "llama3-70b-8192"
+        assert response.model == "openai/gpt-oss-120b"
         assert response.usage.prompt_tokens == 10
         assert response.usage.completion_tokens == 20
         assert response.usage.total_tokens == 30
@@ -127,7 +127,7 @@ class TestGroqProvider:
 
         mock_client.chat.completions.create.assert_awaited_once()
         call_kwargs = mock_client.chat.completions.create.call_args.kwargs
-        assert call_kwargs["model"] == "llama3-70b-8192"
+        assert call_kwargs["model"] == "openai/gpt-oss-120b"
         assert len(call_kwargs["messages"]) == 2
         assert call_kwargs["stream"] is False
 

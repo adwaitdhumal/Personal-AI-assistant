@@ -884,7 +884,7 @@ We evaluated two architectural approaches:
 ### Decision
 We adopt **Option 2: Dedicated `GroqProvider` extending `OpenAIProvider`**:
 1. **Concrete Provider (`src/llm/providers/groq_provider.py`)**:
-   - `GroqProvider` subclasses `OpenAIProvider` with default base URL `https://api.groq.com/openai/v1` and default model `llama3-70b-8192`.
+   - `GroqProvider` subclasses `OpenAIProvider` with default base URL `https://api.groq.com/openai/v1` and verified production default model `openai/gpt-oss-120b`.
    - Explicitly sets `provider_name = "groq"` so all logs, metrics, and error classes attribute to `groq`.
 2. **Factory Support (`src/llm/providers/factory.py`)**:
    - `create_llm_provider()` recognizes `provider == "groq"`.
@@ -897,7 +897,7 @@ We adopt **Option 2: Dedicated `GroqProvider` extending `OpenAIProvider`**:
    - Zero additions to `pyproject.toml`; utilizes existing `openai>=1.30.0` library.
 
 ### Consequences
-- **Positive**: Zero new dependencies; uniform exception handling; native streaming and tool calling; sub-second LLM response latency on Llama 3 models; clean architecture separation.
+- **Positive**: Zero new dependencies; uniform exception handling; native streaming and tool calling; high-throughput inference (500 tokens/sec on `openai/gpt-oss-120b`); clean architecture separation.
 - **Negative**: Groq free tier rate limits (30 RPM) require user awareness for sustained high-frequency turns.
 
 

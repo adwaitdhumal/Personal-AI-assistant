@@ -37,7 +37,7 @@ class TestProviderFactory:
         assert isinstance(provider, LLMProvider)
         assert isinstance(provider, GroqProvider)
         assert provider.provider_name == "groq"
-        assert provider.model_name == "llama3-70b-8192"
+        assert provider.model_name == "openai/gpt-oss-120b"
         assert provider._base_url == "https://api.groq.com/openai/v1"
 
     def test_create_groq_provider_custom(self) -> None:

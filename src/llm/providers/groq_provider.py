@@ -15,7 +15,7 @@ class GroqProvider(OpenAIProvider):
     """Concrete LLMProvider implementing Groq API integration via OpenAI-compatible endpoint."""
 
     DEFAULT_BASE_URL: str = "https://api.groq.com/openai/v1"
-    DEFAULT_MODEL: str = "llama3-70b-8192"
+    DEFAULT_MODEL: str = "openai/gpt-oss-120b"
 
     def __init__(
         self,
