@@ -6,8 +6,11 @@ based on application configuration.
 
 from __future__ import annotations
 
+import os
+
 from src.config.settings import LLMSettings
 from src.llm.interfaces.provider import LLMProvider
+from src.llm.providers.groq_provider import GroqProvider
 from src.llm.providers.openai_provider import OpenAIProvider
 
 
@@ -35,7 +38,18 @@ def create_llm_provider(settings: LLMSettings) -> LLMProvider:
             max_tokens=settings.max_tokens,
         )
 
+    if provider_name == "groq":
+        api_key = settings.api_key or os.getenv("GROQ_API_KEY", "")
+        return GroqProvider(
+            api_key=api_key,
+            model=settings.model or GroqProvider.DEFAULT_MODEL,
+            base_url=settings.base_url or GroqProvider.DEFAULT_BASE_URL,
+            timeout=settings.timeout,
+            temperature=settings.temperature,
+            max_tokens=settings.max_tokens,
+        )
+
     raise ValueError(
         f"Unsupported or unconfigured LLM provider: '{settings.provider}'. "
-        "Supported providers in M1: 'openai'."
+        "Supported providers: 'openai', 'groq'."
     )

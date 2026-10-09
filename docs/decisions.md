@@ -865,5 +865,41 @@ We standardize on the following production wake-word architecture:
 - **Positive**: 100% passive listening privacy; $1.00\text{ FA/hr}$ false activation rate on unseen audio and live physical mic; zero self-activation during TTS playback; clean recovery on failure; sub-15ms inference latency on CPU.
 - **Negative**: Certain extreme phonetic minimal pairs (`Headache`) require high temporal consistency to differentiate; physical microphone input sensitivity depends on host OS gain levels.
 
+---
+
+## ADR-036: Groq LLM Provider Integration via OpenAI-Compatible Interface (M13 Phase 1)
+
+### Status
+Accepted
+
+### Context
+Milestone 13 introduces Groq as an additional online LLM provider alongside OpenAI. Groq offers low-latency inference on open-weights foundation models (such as Llama 3 and Mixtral), which is ideal for real-time desktop voice interactions where generation latency directly impacts user perceived responsiveness.
+
+Groq's API is wire-compatible with OpenAI's Chat Completions REST API and streaming SSE protocol, but operates at a different base URL (`https://api.groq.com/openai/v1`) with vendor-specific authentication keys and model identifiers.
+
+We evaluated two architectural approaches:
+1. **Dedicated Groq SDK (`groq` package)**: Adds a new external dependency and duplicate exception translation logic, despite the underlying network protocol being identical.
+2. **Subclassing / Reusing `OpenAIProvider` with Configuration Overrides**: Leverages the already tested `openai` client with `base_url` parameter, maintaining identical exception handling, streaming processing, and tool call parsing while avoiding additional runtime dependencies.
+
+### Decision
+We adopt **Option 2: Dedicated `GroqProvider` extending `OpenAIProvider`**:
+1. **Concrete Provider (`src/llm/providers/groq_provider.py`)**:
+   - `GroqProvider` subclasses `OpenAIProvider` with default base URL `https://api.groq.com/openai/v1` and default model `llama3-70b-8192`.
+   - Explicitly sets `provider_name = "groq"` so all logs, metrics, and error classes attribute to `groq`.
+2. **Factory Support (`src/llm/providers/factory.py`)**:
+   - `create_llm_provider()` recognizes `provider == "groq"`.
+   - Supports API key from `settings.api_key` (via `LLM_API_KEY`) with transparent fallback to `os.getenv("GROQ_API_KEY")`.
+3. **Domain Exception Mapping**:
+   - Retains existing domain exceptions (`LLMAuthenticationError`, `LLMRateLimitError`, `LLMTimeoutError`, `LLMConnectionError`, `LLMProviderError`) with `provider="groq"`.
+4. **Tool Call Compatibility**:
+   - Supports OpenAI-compatible JSON tool call schemas supported by Groq foundation models.
+5. **No Additional Third-Party Dependencies**:
+   - Zero additions to `pyproject.toml`; utilizes existing `openai>=1.30.0` library.
+
+### Consequences
+- **Positive**: Zero new dependencies; uniform exception handling; native streaming and tool calling; sub-second LLM response latency on Llama 3 models; clean architecture separation.
+- **Negative**: Groq free tier rate limits (30 RPM) require user awareness for sustained high-frequency turns.
+
+
 
 

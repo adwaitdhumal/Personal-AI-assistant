@@ -42,7 +42,9 @@ class OpenAIProvider:
         temperature: float = 0.7,
         max_tokens: int = 4096,
         client: AsyncOpenAI | None = None,
+        provider_name: str = "openai",
     ) -> None:
+        self._provider_name = provider_name or "openai"
         self._model = model or "gpt-4o-mini"
         self._temperature = temperature
         self._max_tokens = max_tokens
@@ -53,8 +55,9 @@ class OpenAIProvider:
             self._client = client
         else:
             if not api_key or not api_key.strip():
+                display_name = "OpenAI" if self._provider_name == "openai" else self._provider_name.capitalize()
                 raise LLMAuthenticationError(
-                    "OpenAI API key is required but was not provided.",
+                    f"{display_name} API key is required but was not provided.",
                     provider=self.provider_name,
                     status_code=401,
                 )
@@ -67,7 +70,7 @@ class OpenAIProvider:
     @property
     def provider_name(self) -> str:
         """Human-readable provider identifier."""
-        return "openai"
+        return self._provider_name
 
     @property
     def model_name(self) -> str:

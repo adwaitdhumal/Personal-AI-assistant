@@ -21,8 +21,32 @@ Tracking project milestones, progress, and deliverable verification for the Pers
 | **M10** | Desktop GUI / Systems Polish | ✅ Complete | 2026-10-07 |
 | **M11** | Production Packaging & Release | ✅ Complete | 2026-10-07 |
 | **M12** | Real Siri-Like Hands-Free Assistant | ✅ Complete | 2026-10-09 |
+| **M13** | Background-First Assistant & Groq Integration | 🔄 In Progress | 2026-10-10 |
 
 > **Roadmap Note**: Retrieval-Augmented Generation (RAG) has been permanently deferred as an optional post-M12 capability per architectural steering.
+
+---
+
+## M13 Deliverables Checklist (Background-First Assistant & Groq Integration)
+
+- [x] **Phase 0: Repository & Architecture Audit**:
+  - Full read-only audit of frozen M12 baseline (`532 passed, 1 skipped, 0 failed`).
+  - Documented 15-section audit report `docs/M13_PHASE0_AUDIT.md`.
+  - Verified zero regression to wake-word model (`882902a0ff4a0fd80e913fe43b60c3b438da95c0199c882415b83fdb0ebecd6d`) or security policies.
+- [x] **Phase 1: Groq LLM Provider Integration**:
+  - Implemented `GroqProvider` in `src/llm/providers/groq_provider.py` extending `OpenAIProvider`.
+  - Default Groq endpoint `https://api.groq.com/openai/v1` and model `llama3-70b-8192`.
+  - Added `"groq"` provider branch in `create_llm_provider()` factory with `GROQ_API_KEY` fallback.
+  - Exported `GroqProvider` in `src/llm/providers/__init__.py`.
+  - Added Groq examples to `.env.example`.
+  - Documented ADR-036 in `docs/decisions.md`.
+  - Added unit test suite in `tests/unit/test_groq_provider.py` (12 tests) and updated factory tests.
+- [ ] **Phase 2: Background / Tray-First Operation**:
+  - Start minimized to system tray with passive wake-word listening.
+  - Desktop GUI retained as full control center.
+- [ ] **Phase 3: Integration Verification & Release Sign-off**:
+  - Full hands-free end-to-end testing with Groq.
+  - Acceptance sign-off.
 
 ---
 
