@@ -129,6 +129,23 @@ class TestAppSettings:
         settings = AppSettings()
         assert settings.app_debug is True
 
+    def test_start_minimized_default(self, clean_env: pytest.MonkeyPatch) -> None:
+        settings = AppSettings()
+        assert settings.start_minimized is True
+
+    def test_start_minimized_from_env(self, clean_env: pytest.MonkeyPatch) -> None:
+        clean_env.setenv("APP_START_MINIMIZED", "false")
+        settings = AppSettings()
+        assert settings.start_minimized is False
+
+        clean_env.setenv("APP_START_MINIMIZED", "true")
+        settings2 = AppSettings()
+        assert settings2.start_minimized is True
+
+    def test_start_minimized_explicit_arg(self, clean_env: pytest.MonkeyPatch) -> None:
+        settings = AppSettings(start_minimized=False)
+        assert settings.start_minimized is False
+
     def test_invalid_env_rejected(self, clean_env: pytest.MonkeyPatch) -> None:
         clean_env.setenv("APP_ENV", "mars")
         with pytest.raises(Exception):

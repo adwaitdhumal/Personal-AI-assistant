@@ -16,7 +16,7 @@ from enum import Enum
 from functools import lru_cache
 from typing import Any, Literal
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -262,6 +262,11 @@ class AppSettings(BaseSettings):
         )
     )
     app_debug: bool = False
+    start_minimized: bool = Field(
+        default=True,
+        validation_alias=AliasChoices("APP_START_MINIMIZED", "start_minimized"),
+        description="Start application minimized to system tray.",
+    )
 
     # --- Sub-settings (constructed from their own env prefixes) ---
     logging: LoggingSettings = Field(default_factory=LoggingSettings)

@@ -72,10 +72,16 @@ class DesktopApp:
         self._close_to_tray = True
         self._hands_free_task: Any = None
         self._hands_free_stop_event: Optional[asyncio.Event] = None
+        self._hands_free_user_disabled = False
 
     @property
     def is_running(self) -> bool:
         return self._is_running
+
+    @property
+    def is_hands_free_running(self) -> bool:
+        """Whether continuous background hands-free listening is active."""
+        return bool(self._hands_free_task and not self._hands_free_task.done())
 
     def initialize_services(self) -> None:
         """Initialize missing default services if not explicitly injected."""
@@ -219,10 +225,15 @@ class DesktopApp:
         self.async_bridge.set_root(self.window)
         self.window.bind("<<AsyncBridgeCall>>", lambda e: self.async_bridge.drain_ui_queue())
 
+        # If tray-first startup is enabled, withdraw the main window immediately
+        if self.settings.start_minimized:
+            self.window.withdraw()
+            logger.info("window_started_minimized")
+
         # 3. Start System Tray
         self.tray_manager = SystemTrayManager(
             on_open=self.show_window,
-            on_toggle_voice=self.handle_mic_toggle,
+            on_toggle_voice=self.handle_tray_voice_toggle,
             on_settings=self.open_settings_dialog,
             on_quit=self.shutdown,
             headless=self._headless,
@@ -236,6 +247,37 @@ class DesktopApp:
         # 5. Start Ambient Activation Overlay
         if self.activation_controller:
             self.activation_controller.start()
+
+        # 6. Auto-start background hands-free listening in tray-first mode
+        if self.settings.start_minimized and self.settings.wake_word.enabled:
+            self._safe_auto_start_hands_free()
+
+    def _safe_auto_start_hands_free(self) -> None:
+        """Safely initiate background hands-free listening at startup without crashing."""
+        if not self.voice_assistant:
+            logger.info(
+                "hands_free_auto_start_skipped",
+                reason="no_voice_assistant",
+                message="Voice assistant not initialized; continuing in tray without hands-free listening.",
+            )
+            return
+
+        if not self.voice_assistant.wake_detector:
+            logger.info(
+                "hands_free_auto_start_skipped",
+                reason="no_wake_detector",
+                message="Wake-word detector unavailable; continuing in tray with manual activation.",
+            )
+            return
+
+        try:
+            self.start_hands_free_listening()
+        except Exception as exc:
+            logger.warning(
+                "hands_free_auto_start_failed",
+                error=str(exc),
+                message="Failed to auto-start hands-free listening; manual activation remains available.",
+            )
 
     def run(self) -> None:
         """Start the application and enter the Tkinter main event loop."""
@@ -400,16 +442,42 @@ class DesktopApp:
             return False
 
         def _show_dialog(future: asyncio.Future[bool]) -> None:
-            PermissionDialog(
-                parent=self.window,
-                tool_name=tool_name,
-                arguments=arguments,
-                future=future,
-            )
+            if self.window:
+                self._show_window_tk()
+                PermissionDialog(
+                    parent=self.window,
+                    tool_name=tool_name,
+                    arguments=arguments,
+                    future=future,
+                )
 
         return await self.async_bridge.prompt_ui_decision(_show_dialog)
 
     # ------------------ Voice & Wake Word ------------------
+
+    def handle_tray_voice_toggle(self) -> None:
+        """Handle listening toggle action from the system tray menu."""
+        if not self.voice_assistant:
+            if self.window:
+                self.window.show_error("Voice assistant is not configured.")
+            return
+
+        # If background hands-free listening is currently active, stop it
+        if self.is_hands_free_running:
+            logger.info("tray_voice_toggle_stopping_hands_free")
+            self._hands_free_user_disabled = True
+            self.stop_hands_free_listening()
+            return
+
+        # If hands-free is supported and was stopped, resume it
+        if self.settings.wake_word.enabled and self.voice_assistant.wake_detector:
+            logger.info("tray_voice_toggle_starting_hands_free")
+            self._hands_free_user_disabled = False
+            self.start_hands_free_listening()
+            return
+
+        # Otherwise, fall back to manual push-to-talk mic turn
+        self.handle_mic_toggle()
 
     def handle_mic_toggle(self) -> None:
         """Toggle listening on or off."""
@@ -417,6 +485,11 @@ class DesktopApp:
             if self.window:
                 self.window.show_error("Voice assistant is not configured.")
             return
+
+        # If background hands-free listening is active, pause it before manual turn
+        if self.is_hands_free_running:
+            logger.info("pausing_hands_free_for_manual_mic_toggle")
+            self.stop_hands_free_listening()
 
         current_state = self.voice_assistant.state
         if current_state in (VoiceState.IDLE, VoiceState.LISTENING_FOR_WAKE_WORD):
@@ -448,7 +521,11 @@ class DesktopApp:
             reason=reason,
         )
 
-        is_listening = new_state in (VoiceState.LISTENING_FOR_COMMAND, VoiceState.WAKE_DETECTED)
+        is_listening = new_state in (
+            VoiceState.LISTENING_FOR_WAKE_WORD,
+            VoiceState.LISTENING_FOR_COMMAND,
+            VoiceState.WAKE_DETECTED,
+        )
 
         # Update MainWindow on Tk thread
         if self.window:
@@ -528,6 +605,10 @@ class DesktopApp:
 
     def open_settings_dialog(self) -> None:
         """Open settings window."""
+        if self.window:
+            self.async_bridge.call_on_ui(self._open_settings_dialog_tk)
+
+    def _open_settings_dialog_tk(self) -> None:
         if not self.window:
             return
         SettingsDialog(

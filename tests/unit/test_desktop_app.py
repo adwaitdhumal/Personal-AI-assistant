@@ -342,3 +342,242 @@ class TestMainWindowAndApp:
         # Shutdown
         app.shutdown()
         assert not app.is_running
+
+    def test_desktop_app_tray_first_startup_withdraws_window(self) -> None:
+        """Verify that start_minimized=True withdraws MainWindow on launch."""
+        settings = AppSettings(start_minimized=True)
+        app = DesktopApp(
+            settings=settings,
+            headless=True,
+        )
+        app.start()
+        assert app.is_running
+        assert app.window is not None
+        assert app.window.state() == "withdrawn"
+        assert app.window.winfo_exists()
+
+        app.shutdown()
+        assert not app.is_running
+
+    def test_desktop_app_visible_startup(self) -> None:
+        """Verify that start_minimized=False leaves MainWindow in normal visible state."""
+        settings = AppSettings(start_minimized=False)
+        app = DesktopApp(
+            settings=settings,
+            headless=True,
+        )
+        app.start()
+        assert app.is_running
+        assert app.window is not None
+        assert app.window.state() == "normal"
+
+        app.shutdown()
+
+    def test_desktop_app_auto_starts_hands_free_when_configured(self) -> None:
+        """Verify hands-free listening automatically starts in tray-first mode."""
+        settings = AppSettings(start_minimized=True)
+        mock_voice = MagicMock(spec=VoiceAssistant)
+        mock_voice.wake_detector = MagicMock()
+        mock_voice.state_machine = VoiceStateMachine()
+        mock_voice.state = VoiceState.IDLE
+
+        # Mock run_hands_free as an async generator that waits on stop_event and exits cleanly
+        async def _mock_run_hands_free(stop_event=None, **kwargs):
+            try:
+                if stop_event:
+                    await stop_event.wait()
+            except asyncio.CancelledError:
+                pass
+            if False:
+                yield
+
+        mock_voice.run_hands_free = _mock_run_hands_free
+
+        app = DesktopApp(
+            settings=settings,
+            voice_assistant=mock_voice,
+            headless=True,
+        )
+        app.start()
+
+        assert app.is_running
+        assert app.is_hands_free_running
+        assert app._hands_free_task is not None
+
+        # Duplicate start does not replace or spawn second task
+        initial_task = app._hands_free_task
+        app.start_hands_free_listening()
+        assert app._hands_free_task is initial_task
+
+        import time
+        time.sleep(0.05)
+        app.shutdown()
+        assert not app.is_hands_free_running
+
+    def test_desktop_app_graceful_startup_when_detector_missing_or_fails(self) -> None:
+        """Verify app starts cleanly in tray without crash when wake detector is absent or fails."""
+        settings = AppSettings(start_minimized=True)
+        mock_voice = MagicMock(spec=VoiceAssistant)
+        mock_voice.wake_detector = None  # No detector available
+        mock_voice.state_machine = VoiceStateMachine()
+        mock_voice.state = VoiceState.IDLE
+
+        app = DesktopApp(
+            settings=settings,
+            voice_assistant=mock_voice,
+            headless=True,
+        )
+        app.start()
+
+        assert app.is_running
+        assert not app.is_hands_free_running
+        assert app.window.state() == "withdrawn"
+
+        app.shutdown()
+
+    def test_desktop_app_tray_status_synchronization(self) -> None:
+        """Verify tray status reflects actual listening state."""
+        settings = AppSettings(start_minimized=True)
+        mock_voice = MagicMock(spec=VoiceAssistant)
+        mock_sm = VoiceStateMachine()
+        mock_voice.state_machine = mock_sm
+        mock_voice.wake_detector = None
+
+        app = DesktopApp(
+            settings=settings,
+            voice_assistant=mock_voice,
+            headless=True,
+        )
+        app.start()
+
+        # Initially idle: not listening
+        assert app.tray_manager is not None
+        assert not app.tray_manager._is_listening
+
+        # Passive wake-word listening -> tray is listening
+        mock_sm.transition_to(VoiceState.LISTENING_FOR_WAKE_WORD, reason="passive_start")
+        assert app.tray_manager._is_listening
+
+        # Wake detected -> tray is listening
+        mock_sm.transition_to(VoiceState.WAKE_DETECTED, reason="wake_detected")
+        assert app.tray_manager._is_listening
+
+        # Listening for command -> tray is listening
+        mock_sm.transition_to(VoiceState.LISTENING_FOR_COMMAND, reason="record_cmd")
+        assert app.tray_manager._is_listening
+
+        # Processing -> not listening for audio
+        mock_sm.transition_to(VoiceState.PROCESSING, reason="llm_thinking")
+        assert not app.tray_manager._is_listening
+
+        # Speaking -> not listening
+        mock_sm.transition_to(VoiceState.SPEAKING, reason="tts_speaking")
+        assert not app.tray_manager._is_listening
+
+        # Return to idle -> not listening
+        mock_sm.transition_to(VoiceState.IDLE, reason="completed")
+        assert not app.tray_manager._is_listening
+
+        app.shutdown()
+
+    def test_desktop_app_tray_toggle_controls_hands_free(self) -> None:
+        """Verify tray voice toggle stops and resumes background listening cleanly."""
+        settings = AppSettings(start_minimized=True)
+        mock_voice = MagicMock(spec=VoiceAssistant)
+        mock_voice.wake_detector = MagicMock()
+        mock_voice.state_machine = VoiceStateMachine()
+        mock_voice.state = VoiceState.IDLE
+
+        async def _mock_run(stop_event=None, **kwargs):
+            try:
+                if stop_event:
+                    await stop_event.wait()
+            except asyncio.CancelledError:
+                pass
+            if False:
+                yield
+
+        mock_voice.run_hands_free = _mock_run
+
+        app = DesktopApp(
+            settings=settings,
+            voice_assistant=mock_voice,
+            headless=True,
+        )
+        app.start()
+        import time
+        time.sleep(0.05)
+        assert app.is_hands_free_running
+
+        # 1. User toggles voice from tray -> stops hands-free
+        app.handle_tray_voice_toggle()
+        assert not app.is_hands_free_running
+        assert app._hands_free_user_disabled is True
+
+        # 2. User toggles voice from tray again -> resumes hands-free
+        app.handle_tray_voice_toggle()
+        assert app.is_hands_free_running
+        assert app._hands_free_user_disabled is False
+
+        import time
+        time.sleep(0.05)
+        app.shutdown()
+
+    def test_desktop_app_permission_dialog_restores_window(self) -> None:
+        """Verify prompt_permission restores the window so permission dialogs are visible."""
+        settings = AppSettings(start_minimized=True)
+        app = DesktopApp(
+            settings=settings,
+            headless=True,
+        )
+        app.start()
+        assert app.window.state() == "withdrawn"
+
+        with patch.object(app, "_show_window_tk", wraps=app._show_window_tk) as mock_show:
+            with patch("src.ui.desktop.app.PermissionDialog") as mock_dialog:
+                def _fake_dialog(*args, **kwargs):
+                    future = kwargs.get("future")
+                    if future and not future.done():
+                        future.set_result(True)
+
+                mock_dialog.side_effect = _fake_dialog
+
+                async def _run():
+                    return await app.prompt_permission("test_tool", {"arg": "val"})
+
+                app.async_bridge.run_coroutine(_run())
+                import time
+                for _ in range(20):
+                    time.sleep(0.05)
+                    app.async_bridge.drain_ui_queue()
+                    if mock_show.called:
+                        break
+
+                assert mock_show.called
+                assert app.window.state() == "normal"
+
+        app.shutdown()
+
+    def test_desktop_app_open_settings_dialog_dispatches_to_ui(self) -> None:
+        """Verify open_settings_dialog routes dialog creation through AsyncBridge.call_on_ui."""
+        settings = AppSettings()
+        app = DesktopApp(
+            settings=settings,
+            headless=True,
+        )
+        app.start()
+
+        with patch.object(app.async_bridge, "call_on_ui") as mock_call_on_ui:
+            # 1. Trigger via app method (also invoked by tray on_settings callback)
+            app.open_settings_dialog()
+            mock_call_on_ui.assert_called_once_with(app._open_settings_dialog_tk)
+
+        # 2. Verify _open_settings_dialog_tk instantiates SettingsDialog on the UI thread
+        with patch("src.ui.desktop.app.SettingsDialog") as mock_dialog:
+            app._open_settings_dialog_tk()
+            mock_dialog.assert_called_once_with(
+                parent=app.window,
+                settings=app.settings,
+            )
+
+        app.shutdown()
