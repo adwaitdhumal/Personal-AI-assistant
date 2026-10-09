@@ -212,7 +212,7 @@ class SettingsDialog(tk.Toplevel):
 
     def _build_ai_tab(self) -> None:
         tab = self._create_tab_frame("AI Model")
-        self._add_field(tab, "LLM Provider:", "llm_provider", self.settings.llm.provider)
+        self._add_field(tab, "LLM Provider (openai/groq):", "llm_provider", self.settings.llm.provider)
         self._add_field(tab, "Model Name:", "llm_model", self.settings.llm.model)
         self._add_field(tab, "API Key:", "llm_api_key", self.settings.llm.api_key.get_secret_value() if self.settings.llm.api_key else "", is_secret=True)
         self._add_field(tab, "Temperature (0.0 - 2.0):", "llm_temperature", self.settings.llm.temperature)
