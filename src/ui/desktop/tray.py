@@ -15,10 +15,14 @@ from src.config.logging import get_logger
 logger = get_logger("ui.desktop.tray")
 
 
-def create_default_tray_image(size: int = 64, is_listening: bool = False) -> Image.Image:
+def create_default_tray_image(
+    size: int = 64,
+    is_listening: bool = False,
+    is_error: bool = False,
+) -> Image.Image:
     """Generate a clean, high-resolution tray icon for Addy.
 
-    Draws a glowing electric-cyan (or purple when listening) circle ring with dark background.
+    Draws a glowing electric-cyan (idle), purple (listening), or red (error) circle ring.
     """
     image = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     draw = ImageDraw.Draw(image)
@@ -31,7 +35,13 @@ def create_default_tray_image(size: int = 64, is_listening: bool = False) -> Ima
     draw.ellipse(bbox, fill=(22, 24, 31, 255))
 
     # Outer ring
-    ring_color = (0, 210, 255, 255) if not is_listening else (155, 81, 224, 255)
+    if is_error:
+        ring_color = (235, 87, 87, 255)
+    elif is_listening:
+        ring_color = (155, 81, 224, 255)
+    else:
+        ring_color = (0, 210, 255, 255)
+
     draw.ellipse(bbox, outline=ring_color, width=4)
 
     # Inner core dot
@@ -61,19 +71,50 @@ class SystemTrayManager:
 
         self._icon: Any = None
         self._is_listening = False
+        self._is_audio_degraded = False
+        self._degraded_message = ""
         self._running = False
 
     @property
     def is_running(self) -> bool:
         return self._running
 
+    @property
+    def is_audio_degraded(self) -> bool:
+        """Whether the system tray currently reflects an audio-degraded state."""
+        return self._is_audio_degraded
+
+    def set_audio_degraded(self, degraded: bool, message: str = "") -> None:
+        """Update tray visual icon and title when audio capture is degraded or restored."""
+        self._is_audio_degraded = degraded
+        self._degraded_message = message
+        if self._icon and not self._headless:
+            try:
+                self._icon.icon = create_default_tray_image(
+                    is_listening=self._is_listening,
+                    is_error=degraded,
+                )
+                if degraded:
+                    self._icon.title = "Addy (Mic Unavailable)"
+                else:
+                    self._icon.title = "Addy (Listening)" if self._is_listening else "Addy (Idle)"
+                self._icon.update_menu()
+            except Exception as exc:
+                logger.debug("tray_icon_update_failed", error=str(exc))
+
     def set_listening_state(self, is_listening: bool) -> None:
         """Update tray visual icon and menu labels based on active voice state."""
         self._is_listening = is_listening
         if self._icon and not self._headless:
             try:
-                self._icon.icon = create_default_tray_image(is_listening=is_listening)
-                self._icon.title = "Addy (Listening)" if is_listening else "Addy (Idle)"
+                self._icon.icon = create_default_tray_image(
+                    is_listening=is_listening,
+                    is_error=self._is_audio_degraded,
+                )
+                if self._is_audio_degraded:
+                    self._icon.title = "Addy (Mic Unavailable)"
+                else:
+                    self._icon.title = "Addy (Listening)" if is_listening else "Addy (Idle)"
                 self._icon.update_menu()
             except Exception as exc:
                 logger.debug("tray_icon_update_failed", error=str(exc))

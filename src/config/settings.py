@@ -113,6 +113,10 @@ class AudioSettings(BaseSettings):
     input_device: int | None = None
     output_device: int | None = None
     record_timeout: float = Field(default=10.0, ge=1.0, le=60.0)
+    recovery_initial_delay: float = Field(default=1.0, ge=0.1, le=60.0)
+    recovery_multiplier: float = Field(default=2.0, ge=1.0, le=10.0)
+    recovery_max_delay: float = Field(default=30.0, ge=1.0, le=300.0)
+    recovery_max_consecutive_failures: int = Field(default=5, ge=1, le=50)
 
 
 class WebSearchSettings(BaseSettings):

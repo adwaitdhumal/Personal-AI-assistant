@@ -11,7 +11,7 @@ machine management, self-activation prevention, and one-shot utterance support.
 from __future__ import annotations
 
 import asyncio
-from typing import AsyncIterator
+from typing import AsyncIterator, Callable
 
 from pydantic import BaseModel
 
@@ -30,8 +30,31 @@ from src.voice.interfaces.stt import STTProvider
 from src.voice.interfaces.tts import TTSProvider
 from src.voice.service.state_machine import VoiceState, VoiceStateMachine
 from src.voice.wake.interfaces.detector import WakeWordDetector
-from src.voice.wake.interfaces.exceptions import WakeWordError
 from src.voice.wake.interfaces.models import WakeDetectionResult
+from src.voice.wake.interfaces.exceptions import WakeWordError
+
+
+def is_audio_capture_error(exc: BaseException) -> bool:
+    """Determine whether an exception is confirmed to originate in audio capture hardware or stream."""
+    if isinstance(exc, AudioDeviceError):
+        return True
+    cause = getattr(exc, "__cause__", None)
+    if isinstance(cause, AudioDeviceError):
+        return True
+    return False
+
+
+def calculate_backoff_delay(
+    consecutive_failures: int,
+    initial_delay: float = 1.0,
+    multiplier: float = 2.0,
+    max_delay: float = 30.0,
+) -> float:
+    """Calculate bounded exponential backoff delay."""
+    if consecutive_failures <= 0:
+        return 0.0
+    delay = initial_delay * (multiplier ** (consecutive_failures - 1))
+    return min(delay, max_delay)
 
 
 class VoiceTurnResult(BaseModel):
@@ -60,6 +83,11 @@ class VoiceAssistant:
         activation_cooldown: float = 2.0,
         prompt_on_activation: bool = True,
         activation_prompt_text: str = "Yes?",
+        recovery_initial_delay: float = 1.0,
+        recovery_multiplier: float = 2.0,
+        recovery_max_delay: float = 30.0,
+        recovery_max_consecutive_failures: int = 5,
+        on_audio_status_change: Callable[[bool, str], None] | None = None,
     ) -> None:
         self._orchestrator = orchestrator
         self._stt = stt
@@ -71,7 +99,24 @@ class VoiceAssistant:
         self._activation_cooldown = activation_cooldown
         self._prompt_on_activation = prompt_on_activation
         self._activation_prompt_text = activation_prompt_text
+        self._recovery_initial_delay = recovery_initial_delay
+        self._recovery_multiplier = recovery_multiplier
+        self._recovery_max_delay = recovery_max_delay
+        self._recovery_max_consecutive_failures = recovery_max_consecutive_failures
+        self._on_audio_status_change = on_audio_status_change
+        self._consecutive_capture_failures = 0
+        self._is_audio_degraded = False
         self._logger = get_logger("voice.assistant")
+
+    @property
+    def is_audio_degraded(self) -> bool:
+        """Whether audio capture is currently in a degraded state."""
+        return self._is_audio_degraded
+
+    @property
+    def consecutive_capture_failures(self) -> int:
+        """Current count of consecutive audio capture failures."""
+        return self._consecutive_capture_failures
 
     @property
     def orchestrator(self) -> AgentOrchestrator:
@@ -307,6 +352,10 @@ class VoiceAssistant:
                 await self._wake_detector.cancel()
                 self._state_machine.transition_to(VoiceState.IDLE, reason="listening_cancelled")
                 raise
+            except AudioDeviceError as e:
+                self._logger.error("wake_word_audio_device_error", error=str(e))
+                self._state_machine.transition_to(VoiceState.ERROR, reason=f"audio_device_error: {e}")
+                raise
             except Exception as e:
                 self._logger.error("wake_word_listening_error", error=str(e))
                 self._state_machine.transition_to(VoiceState.ERROR, reason=f"wake_detection_error: {e}")
@@ -426,22 +475,44 @@ class VoiceAssistant:
         stop_event: asyncio.Event | None = None,
         max_turns: int | None = None,
         command_duration: float = 5.0,
+        recovery_initial_delay: float | None = None,
+        recovery_multiplier: float | None = None,
+        recovery_max_delay: float | None = None,
+        recovery_max_consecutive_failures: int | None = None,
     ) -> AsyncIterator[VoiceTurnResult]:
-        """Continuous background hands-free listening loop.
+        """Continuous background hands-free listening loop with bounded backoff audio recovery.
 
         Listens for wake words, processes commands, speaks responses, and resumes
         listening continuously until cancelled or stop_event is set.
+
+        Recoverable errors (confirmed to originate in audio capture hardware or stream)
+        trigger bounded exponential backoff (1s, 2s, 4s, 8s, 16s, capped at 30s) and degraded
+        mode after 5 consecutive failures. Non-recoverable errors are raised immediately.
 
         Args:
             stop_event: Optional asyncio.Event to trigger loop termination.
             max_turns: Optional limit on completed turns (useful for tests).
             command_duration: Duration to record commands in seconds.
+            recovery_initial_delay: Initial retry backoff in seconds (default 1.0).
+            recovery_multiplier: Exponential backoff factor (default 2.0).
+            recovery_max_delay: Maximum retry backoff in seconds (default 30.0).
+            recovery_max_consecutive_failures: Failures before degraded mode (default 5).
 
         Yields:
             VoiceTurnResult for each completed turn.
         """
         turns_completed = 0
-        consecutive_errors = 0
+        self._consecutive_capture_failures = 0
+        self._is_audio_degraded = False
+
+        init_delay = recovery_initial_delay if recovery_initial_delay is not None else self._recovery_initial_delay
+        multiplier = recovery_multiplier if recovery_multiplier is not None else self._recovery_multiplier
+        max_delay = recovery_max_delay if recovery_max_delay is not None else self._recovery_max_delay
+        max_failures = (
+            recovery_max_consecutive_failures
+            if recovery_max_consecutive_failures is not None
+            else self._recovery_max_consecutive_failures
+        )
 
         try:
             while True:
@@ -456,22 +527,89 @@ class VoiceAssistant:
                         command_duration=command_duration,
                     )
                     turns_completed += 1
-                    consecutive_errors = 0
+
+                    # Reset consecutive-failure counter only after audio capture genuinely recovers
+                    if self._consecutive_capture_failures > 0 or self._is_audio_degraded:
+                        self._logger.info(
+                            "audio_capture_recovered",
+                            previous_failures=self._consecutive_capture_failures,
+                        )
+                        self._consecutive_capture_failures = 0
+                        self._is_audio_degraded = False
+                        if self._on_audio_status_change:
+                            try:
+                                self._on_audio_status_change(False, "Audio capture recovered")
+                            except Exception as cb_exc:
+                                self._logger.debug("audio_status_callback_error", error=str(cb_exc))
+
                     yield result
                 except asyncio.CancelledError:
                     raise
                 except Exception as e:
-                    consecutive_errors += 1
-                    self._logger.warning("hands_free_turn_error", error=str(e), consecutive_errors=consecutive_errors)
-                    if self._state_machine.current_state != VoiceState.IDLE:
+                    if not is_audio_capture_error(e):
+                        self._logger.error("hands_free_non_recoverable_error", error=str(e))
+                        if self._state_machine.current_state != VoiceState.IDLE:
+                            self._state_machine.force_state(
+                                VoiceState.IDLE,
+                                reason=f"non_recoverable_error: {e}",
+                            )
+                        raise
+
+                    self._consecutive_capture_failures += 1
+
+                    # Calculate bounded exponential backoff
+                    delay = calculate_backoff_delay(
+                        self._consecutive_capture_failures,
+                        initial_delay=init_delay,
+                        multiplier=multiplier,
+                        max_delay=max_delay,
+                    )
+
+                    # When failure threshold reached, enter degraded-mode polling
+                    if self._consecutive_capture_failures >= max_failures:
+                        if not self._is_audio_degraded:
+                            self._is_audio_degraded = True
+                            self._logger.warning(
+                                "audio_capture_degraded_mode_entered",
+                                consecutive_failures=self._consecutive_capture_failures,
+                                max_delay=max_delay,
+                            )
+                            if self._on_audio_status_change:
+                                try:
+                                    self._on_audio_status_change(
+                                        True,
+                                        f"Microphone unavailable ({self._consecutive_capture_failures} failures)",
+                                    )
+                                except Exception as cb_exc:
+                                    self._logger.debug("audio_status_callback_error", error=str(cb_exc))
+                        # In degraded mode, poll at max_delay
+                        delay = max_delay
+
+                    self._logger.warning(
+                        "audio_capture_failure_backing_off",
+                        error=str(e),
+                        consecutive_failures=self._consecutive_capture_failures,
+                        backoff_delay=delay,
+                        is_degraded=self._is_audio_degraded,
+                    )
+
+                    if self._state_machine.current_state != VoiceState.ERROR:
                         self._state_machine.force_state(
-                            VoiceState.IDLE,
-                            reason=f"hands_free_error_recovery: {e}",
+                            VoiceState.ERROR,
+                            reason=f"audio_capture_failure: {e}",
                         )
-                    if max_turns is not None and consecutive_errors >= 3:
-                        self._logger.error("max_consecutive_hands_free_errors_reached", count=consecutive_errors)
-                        break
-                    await asyncio.sleep(0.5)
+
+                    # Cancellable interruptible wait
+                    if stop_event is not None:
+                        try:
+                            await asyncio.wait_for(stop_event.wait(), timeout=delay)
+                            # stop_event was signaled; exit cleanly without waiting
+                            break
+                        except asyncio.TimeoutError:
+                            # Delay elapsed normally; retry on next iteration
+                            pass
+                    else:
+                        await asyncio.sleep(delay)
 
         except asyncio.CancelledError:
             self._logger.info("hands_free_loop_cancelled")
@@ -485,3 +623,8 @@ class VoiceAssistant:
                 await self._wake_detector.stop()
             if self._state_machine.current_state != VoiceState.IDLE:
                 self._state_machine.force_state(VoiceState.IDLE, reason="loop_finished")
+            if self._is_audio_degraded and self._on_audio_status_change:
+                try:
+                    self._on_audio_status_change(False, "Hands-free loop stopped")
+                except Exception:
+                    pass

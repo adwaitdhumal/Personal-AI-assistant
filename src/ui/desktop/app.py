@@ -73,6 +73,11 @@ class DesktopApp:
         self._hands_free_task: Any = None
         self._hands_free_stop_event: Optional[asyncio.Event] = None
         self._hands_free_user_disabled = False
+        self._is_audio_degraded = False
+
+        if self.voice_assistant and hasattr(self.voice_assistant, "_on_audio_status_change"):
+            if getattr(self.voice_assistant, "_on_audio_status_change", None) is None:
+                self.voice_assistant._on_audio_status_change = self._on_audio_status_changed
 
     @property
     def is_running(self) -> bool:
@@ -82,6 +87,13 @@ class DesktopApp:
     def is_hands_free_running(self) -> bool:
         """Whether continuous background hands-free listening is active."""
         return bool(self._hands_free_task and not self._hands_free_task.done())
+
+    @property
+    def is_audio_degraded(self) -> bool:
+        """Whether audio capture is currently in a degraded state."""
+        if self.voice_assistant and hasattr(self.voice_assistant, "is_audio_degraded"):
+            return self.voice_assistant.is_audio_degraded
+        return self._is_audio_degraded
 
     def initialize_services(self) -> None:
         """Initialize missing default services if not explicitly injected."""
@@ -192,6 +204,11 @@ class DesktopApp:
                 activation_cooldown=self.settings.wake_word.cooldown_seconds,
                 prompt_on_activation=self.settings.wake_word.prompt_on_activation,
                 activation_prompt_text=self.settings.wake_word.activation_prompt_text,
+                recovery_initial_delay=self.settings.audio.recovery_initial_delay,
+                recovery_multiplier=self.settings.audio.recovery_multiplier,
+                recovery_max_delay=self.settings.audio.recovery_max_delay,
+                recovery_max_consecutive_failures=self.settings.audio.recovery_max_consecutive_failures,
+                on_audio_status_change=self._on_audio_status_changed,
             )
             logger.info("voice_assistant_initialized", wake_detector_active=wake_detector is not None)
         except Exception as exc:
@@ -580,7 +597,32 @@ class DesktopApp:
             self._hands_free_stop_event.set()
         if self._hands_free_task and not self._hands_free_task.done():
             self._hands_free_task.cancel()
+        if self._is_audio_degraded:
+            self._on_audio_status_changed(False, "Hands-free stopped")
         logger.info("hands_free_background_loop_stopped")
+
+    def _on_audio_status_changed(self, degraded: bool, message: str) -> None:
+        """Handle audio hardware degradation or recovery."""
+        logger.info("audio_status_changed", degraded=degraded, message=message)
+        self._is_audio_degraded = degraded
+
+        # Update tray status
+        if self.tray_manager:
+            self.tray_manager.set_audio_degraded(degraded, message)
+
+        # Update window status / activity bar if open
+        if self.window:
+            def _update_ui() -> None:
+                if self.window:
+                    if degraded:
+                        self.window.activity_bar.show_activity(f"Audio error: {message}")
+                        self.window.set_voice_state(VoiceState.ERROR)
+                    else:
+                        self.window.activity_bar.clear()
+                        self.window.set_voice_state(
+                            VoiceState.LISTENING_FOR_WAKE_WORD if self.is_hands_free_running else VoiceState.IDLE
+                        )
+            self.async_bridge.call_on_ui(_update_ui)
 
     def _display_hands_free_turn(self, turn_result: Any) -> None:
         """Display completed voice turn results in the conversation window."""

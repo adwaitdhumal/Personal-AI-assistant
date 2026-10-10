@@ -437,23 +437,49 @@ def main(argv: list[str] | None = None) -> int:
         app_env=settings.app_env.value,
     )
 
-    # 3. Create and Run Desktop Application
-    from src.ui.desktop.app import DesktopApp
+    # 3. Acquire Single-Instance Lock
+    from src.utils.single_instance import SingleInstanceManager
 
-    app = DesktopApp(
-        settings=settings,
-        headless=args.headless,
-    )
-    app.initialize_services()
+    instance_manager = SingleInstanceManager()
+    if not instance_manager.acquire():
+        logger.warning(
+            "single_instance_already_running",
+            message="Addy is already running. Exiting duplicate instance.",
+        )
+        return 0
 
+    app: Any = None
     try:
-        app.run()
-    except KeyboardInterrupt:
-        logger.info("keyboard_interrupt_received")
-        app.shutdown()
+        # 4. Create and Run Desktop Application
+        from src.ui.desktop.app import DesktopApp
+
+        app = DesktopApp(
+            settings=settings,
+            headless=args.headless,
+        )
+        app.initialize_services()
+
+        try:
+            app.run()
+        except KeyboardInterrupt:
+            logger.info("keyboard_interrupt_received")
+            return 0
+        except Exception as exc:
+            logger.critical("fatal_application_crash", error=str(exc), exc_info=True)
+            return 1
     except Exception as exc:
-        logger.critical("fatal_application_crash", error=str(exc), exc_info=True)
+        logger.critical("fatal_application_initialization_error", error=str(exc), exc_info=True)
         return 1
+    finally:
+        if app is not None:
+            try:
+                app.shutdown()
+            except Exception as shutdown_exc:
+                logger.debug("shutdown_cleanup_error", error=str(shutdown_exc))
+        try:
+            instance_manager.release()
+        except Exception as release_exc:
+            logger.debug("single_instance_release_error", error=str(release_exc))
 
     return 0
 
