@@ -7,6 +7,7 @@ Translates vendor-specific exceptions into domain LLMError exceptions.
 
 from __future__ import annotations
 
+import inspect
 import json
 from collections.abc import AsyncIterator
 from typing import Any
@@ -65,6 +66,7 @@ class OpenAIProvider:
                 api_key=api_key,
                 base_url=base_url,
                 timeout=timeout,
+                max_retries=0,
             )
 
     @property
@@ -104,6 +106,28 @@ class OpenAIProvider:
             formatted.append(entry)
         return formatted
 
+    ORCHESTRATION_ARGUMENTS: frozenset[str] = frozenset({
+        "on_confirmation",
+        "on_tool_activity",
+        "use_planning",
+        "cancellation_token",
+        "cancellation_event",
+        "cancel_event",
+    })
+
+    @classmethod
+    def _strip_orchestration_kwargs(cls, kwargs: dict[str, Any]) -> dict[str, Any]:
+        """Strip known orchestration arguments from kwargs at the provider boundary.
+
+        Orchestration parameters (e.g. on_confirmation, on_tool_activity, use_planning,
+        cancellation_event) belong to the application orchestrator layer and must not
+        be forwarded to the OpenAI chat completions client.
+
+        Other parameters are preserved for the SDK, ensuring unsupported programming
+        arguments are not silently masked.
+        """
+        return {k: v for k, v in kwargs.items() if k not in cls.ORCHESTRATION_ARGUMENTS}
+
     async def complete(
         self,
         messages: list[Message],
@@ -118,13 +142,14 @@ class OpenAIProvider:
             LLMConnectionError: When a network connection cannot be established.
             LLMProviderError: On any other API or provider failure.
         """
+        filtered_kwargs = self._strip_orchestration_kwargs(dict(kwargs))
         request_params: dict[str, Any] = {
-            "model": kwargs.pop("model", self._model),
-            "temperature": kwargs.pop("temperature", self._temperature),
-            "max_tokens": kwargs.pop("max_tokens", self._max_tokens),
+            "model": filtered_kwargs.pop("model", self._model),
+            "temperature": filtered_kwargs.pop("temperature", self._temperature),
+            "max_tokens": filtered_kwargs.pop("max_tokens", self._max_tokens),
             "messages": self._format_messages(messages),
             "stream": False,
-            **kwargs,
+            **filtered_kwargs,
         }
 
         try:
@@ -204,13 +229,14 @@ class OpenAIProvider:
         **kwargs: object,
     ) -> AsyncIterator[LLMResponseChunk]:
         """Stream chunks from OpenAI as tokens are generated."""
+        filtered_kwargs = self._strip_orchestration_kwargs(dict(kwargs))
         request_params: dict[str, Any] = {
-            "model": kwargs.pop("model", self._model),
-            "temperature": kwargs.pop("temperature", self._temperature),
-            "max_tokens": kwargs.pop("max_tokens", self._max_tokens),
+            "model": filtered_kwargs.pop("model", self._model),
+            "temperature": filtered_kwargs.pop("temperature", self._temperature),
+            "max_tokens": filtered_kwargs.pop("max_tokens", self._max_tokens),
             "messages": self._format_messages(messages),
             "stream": True,
-            **kwargs,
+            **filtered_kwargs,
         }
 
         try:
@@ -275,3 +301,15 @@ class OpenAIProvider:
                 f"Stream error in {self.provider_name}: {e}",
                 provider=self.provider_name,
             ) from e
+        finally:
+            if hasattr(stream, "close") and callable(getattr(stream, "close")):
+                try:
+                    close_fn = getattr(stream, "close")
+                    if inspect.iscoroutinefunction(close_fn):
+                        await close_fn()
+                    else:
+                        close_res = close_fn()
+                        if inspect.isawaitable(close_res):
+                            await close_res
+                except Exception:
+                    pass

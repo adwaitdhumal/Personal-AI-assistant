@@ -249,3 +249,98 @@ class TestGroqProvider:
             await provider.complete([Message(role=MessageRole.USER, content="Hi")])
         assert exc_info.value.provider == "groq"
 
+    async def test_complete_strips_orchestration_params_and_preserves_sdk_kwargs(self) -> None:
+        """Groq provider strips orchestration params while preserving valid SDK kwargs."""
+        mock_client = MagicMock()
+        mock_client.chat.completions.create = AsyncMock(
+            return_value=_build_mock_completion_response(content="Groq response")
+        )
+        provider = GroqProvider(api_key="gsk-test", client=mock_client)
+
+        async def fake_confirm(tool_call: Any) -> bool:
+            return True
+
+        def fake_activity(tool_name: str, desc: str) -> None:
+            pass
+
+        response = await provider.complete(
+            [Message(role=MessageRole.USER, content="Hi")],
+            on_confirmation=fake_confirm,
+            on_tool_activity=fake_activity,
+            use_planning=True,
+            cancellation_event=MagicMock(),
+            cancellation_token=MagicMock(),
+            cancel_event=MagicMock(),
+            seed=10,
+        )
+
+        assert response.content == "Groq response"
+        mock_client.chat.completions.create.assert_awaited_once()
+        call_kwargs = mock_client.chat.completions.create.call_args.kwargs
+        assert call_kwargs["seed"] == 10
+        for forbidden in (
+            "on_confirmation",
+            "on_tool_activity",
+            "use_planning",
+            "cancellation_event",
+            "cancellation_token",
+            "cancel_event",
+        ):
+            assert forbidden not in call_kwargs
+
+    async def test_complete_stream_strips_orchestration_params_and_preserves_sdk_kwargs(self) -> None:
+        """Groq streaming strips orchestration params without raising unexpected kwarg errors."""
+        mock_client = MagicMock()
+
+        async def mock_chunk_generator() -> Any:
+            yield _build_mock_stream_chunk(content="Groq stream token")
+
+        mock_client.chat.completions.create = AsyncMock(return_value=mock_chunk_generator())
+        provider = GroqProvider(api_key="gsk-test", client=mock_client)
+
+        chunks = []
+        async for chunk in provider.complete_stream(
+            [Message(role=MessageRole.USER, content="Hi")],
+            on_confirmation=MagicMock(),
+            on_tool_activity=MagicMock(),
+            use_planning=True,
+            cancellation_event=MagicMock(),
+            temperature=0.4,
+        ):
+            chunks.append(chunk.content)
+
+        assert "".join(chunks) == "Groq stream token"
+        mock_client.chat.completions.create.assert_awaited_once()
+        call_kwargs = mock_client.chat.completions.create.call_args.kwargs
+        assert call_kwargs["temperature"] == 0.4
+        assert "on_confirmation" not in call_kwargs
+        assert "on_tool_activity" not in call_kwargs
+        assert "use_planning" not in call_kwargs
+        assert "cancellation_event" not in call_kwargs
+
+    async def test_complete_stream_cancellation_closes_underlying_stream(self) -> None:
+        """Breaking from Groq stream iteration safely invokes close() on the underlying stream."""
+        mock_client = MagicMock()
+        mock_stream = MagicMock()
+        mock_stream.close = AsyncMock()
+
+        async def mock_chunk_generator() -> Any:
+            yield _build_mock_stream_chunk(content="Token 1")
+            yield _build_mock_stream_chunk(content="Token 2")
+
+        mock_stream.__aiter__ = lambda self: mock_chunk_generator()
+        mock_client.chat.completions.create = AsyncMock(return_value=mock_stream)
+
+        provider = GroqProvider(api_key="gsk-test", client=mock_client)
+        messages = [Message(role=MessageRole.USER, content="Stream")]
+
+        received = []
+        gen = provider.complete_stream(messages)
+        async for chunk in gen:
+            received.append(chunk.content)
+            break
+        await gen.aclose()
+
+        assert received == ["Token 1"]
+        mock_stream.close.assert_awaited_once()
+

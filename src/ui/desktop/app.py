@@ -73,7 +73,10 @@ class DesktopApp:
         self._hands_free_task: Any = None
         self._hands_free_stop_event: Optional[asyncio.Event] = None
         self._hands_free_user_disabled = False
+        self._hands_free_paused_for_manual_turn = False
+        self._manual_turn_task: Any = None
         self._is_audio_degraded = False
+        self._voice_init_error: Optional[str] = None
 
         if self.voice_assistant and hasattr(self.voice_assistant, "_on_audio_status_change"):
             if getattr(self.voice_assistant, "_on_audio_status_change", None) is None:
@@ -148,6 +151,7 @@ class DesktopApp:
     def _initialize_default_voice_assistant(self) -> None:
         """Initialize voice assistant, STT, TTS, and wake detector safely."""
         import sys
+        self._voice_init_error = None
         try:
             from src.voice.audio.player import AudioPlayer
             from src.voice.audio.recorder import AudioRecorder
@@ -157,18 +161,38 @@ class DesktopApp:
             from src.voice.tts.factory import create_tts_provider
             from src.voice.wake.detectors.factory import create_wake_word_detector
 
-            tts = create_tts_provider(self.settings.tts)
-            stt = create_stt_provider(self.settings.stt)
-            recorder = AudioRecorder(
-                sample_rate=self.settings.audio.sample_rate,
-                channels=self.settings.audio.channels,
-                device_index=self.settings.audio.input_device,
-            )
-            player = AudioPlayer(
-                sample_rate=self.settings.audio.sample_rate,
-                channels=self.settings.audio.channels,
-                device_index=self.settings.audio.output_device,
-            )
+            # 1. TTS Provider
+            try:
+                tts = create_tts_provider(self.settings.tts)
+            except Exception as tts_err:
+                self._voice_init_error = f"TTS error: {tts_err}"
+                logger.warning("tts_provider_init_failed", error=str(tts_err))
+                raise
+
+            # 2. STT Provider
+            try:
+                stt = create_stt_provider(self.settings.stt)
+            except Exception as stt_err:
+                self._voice_init_error = f"STT error: {stt_err}"
+                logger.warning("stt_provider_init_failed", error=str(stt_err))
+                raise
+
+            # 3. Audio hardware
+            try:
+                recorder = AudioRecorder(
+                    sample_rate=self.settings.audio.sample_rate,
+                    channels=self.settings.audio.channels,
+                    device_index=self.settings.audio.input_device,
+                )
+                player = AudioPlayer(
+                    sample_rate=self.settings.audio.sample_rate,
+                    channels=self.settings.audio.channels,
+                    device_index=self.settings.audio.output_device,
+                )
+            except Exception as audio_err:
+                self._voice_init_error = f"Audio hardware error: {audio_err}"
+                logger.warning("audio_hardware_init_failed", error=str(audio_err))
+                raise
 
             wake_detector = None
             if self.settings.wake_word.enabled:
@@ -209,9 +233,19 @@ class DesktopApp:
                 recovery_max_delay=self.settings.audio.recovery_max_delay,
                 recovery_max_consecutive_failures=self.settings.audio.recovery_max_consecutive_failures,
                 on_audio_status_change=self._on_audio_status_changed,
+                on_confirmation=lambda tc: self.prompt_permission(tc.tool_name, tc.arguments),
             )
-            logger.info("voice_assistant_initialized", wake_detector_active=wake_detector is not None)
+            self._voice_init_error = None
+            logger.info(
+                "voice_assistant_initialized",
+                wake_detector_active=wake_detector is not None,
+                wake_phrase=self.settings.wake_word.phrase if wake_detector else None,
+                wake_threshold=getattr(self.settings.wake_word, "effective_threshold", self.settings.wake_word.sensitivity) if wake_detector else None,
+                wake_temporal_frames=getattr(self.settings.wake_word, "temporal_verification_frames", None) if wake_detector else None,
+            )
         except Exception as exc:
+            if not self._voice_init_error:
+                self._voice_init_error = str(exc)
             logger.info(
                 "voice_assistant_init_skipped",
                 reason=str(exc),
@@ -265,8 +299,8 @@ class DesktopApp:
         if self.activation_controller:
             self.activation_controller.start()
 
-        # 6. Auto-start background hands-free listening in tray-first mode
-        if self.settings.start_minimized and self.settings.wake_word.enabled:
+        # 6. Auto-start background hands-free listening when enabled
+        if self.settings.wake_word.enabled:
             self._safe_auto_start_hands_free()
 
     def _safe_auto_start_hands_free(self) -> None:
@@ -275,7 +309,7 @@ class DesktopApp:
             logger.info(
                 "hands_free_auto_start_skipped",
                 reason="no_voice_assistant",
-                message="Voice assistant not initialized; continuing in tray without hands-free listening.",
+                message="Voice assistant not initialized; continuing without hands-free listening.",
             )
             return
 
@@ -283,7 +317,15 @@ class DesktopApp:
             logger.info(
                 "hands_free_auto_start_skipped",
                 reason="no_wake_detector",
-                message="Wake-word detector unavailable; continuing in tray with manual activation.",
+                message="Wake-word detector unavailable; continuing with manual activation.",
+            )
+            return
+
+        if not getattr(self.voice_assistant.wake_detector, "is_available", True):
+            logger.info(
+                "hands_free_auto_start_skipped",
+                reason="wake_detector_unavailable",
+                message="Wake-word detector is not available; continuing with manual activation.",
             )
             return
 
@@ -476,13 +518,15 @@ class DesktopApp:
         """Handle listening toggle action from the system tray menu."""
         if not self.voice_assistant:
             if self.window:
-                self.window.show_error("Voice assistant is not configured.")
+                err_msg = self._voice_init_error or "Voice assistant is not configured."
+                self.window.show_error(f"Voice assistant unavailable: {err_msg}")
             return
 
         # If background hands-free listening is currently active, stop it
         if self.is_hands_free_running:
             logger.info("tray_voice_toggle_stopping_hands_free")
             self._hands_free_user_disabled = True
+            self._hands_free_paused_for_manual_turn = False
             self.stop_hands_free_listening()
             return
 
@@ -500,12 +544,14 @@ class DesktopApp:
         """Toggle listening on or off."""
         if not self.voice_assistant:
             if self.window:
-                self.window.show_error("Voice assistant is not configured.")
+                err_msg = self._voice_init_error or "Voice assistant is not configured."
+                self.window.show_error(f"Voice assistant unavailable: {err_msg}")
             return
 
         # If background hands-free listening is active, pause it before manual turn
         if self.is_hands_free_running:
             logger.info("pausing_hands_free_for_manual_mic_toggle")
+            self._hands_free_paused_for_manual_turn = True
             self.stop_hands_free_listening()
 
         current_state = self.voice_assistant.state
@@ -513,15 +559,27 @@ class DesktopApp:
             # Start listening turn
             logger.info("voice_listening_started_by_user")
             async def _listen_turn() -> None:
-                await self.voice_assistant.listen_and_respond(duration=5.0)
+                try:
+                    await self.voice_assistant.listen_and_respond(duration=5.0)
+                except asyncio.CancelledError:
+                    pass
+                finally:
+                    if self._is_running:
+                        self.async_bridge.call_on_ui(self._on_manual_turn_finished)
 
-            self.async_bridge.run_coroutine(
+            task = self.async_bridge.run_coroutine(
                 _listen_turn(),
                 on_error=lambda exc: self.window.show_error(format_user_error(exc)) if self.window else None,
             )
+            self._manual_turn_task = task
+            if task is None:
+                if self._is_running:
+                    self._on_manual_turn_finished()
         else:
             # Stop or cancel active voice processing
             logger.info("voice_listening_stopped_by_user")
+            if self._manual_turn_task and not self._manual_turn_task.done():
+                self._manual_turn_task.cancel()
             self.voice_assistant.state_machine.transition_to(VoiceState.IDLE, reason="user_cancelled")
 
     def on_voice_state_changed(
@@ -556,8 +614,46 @@ class DesktopApp:
         if self.activation_controller:
             self.activation_controller.on_voice_state_changed(old_state, new_state, reason=reason)
 
+    def _on_manual_turn_finished(self) -> None:
+        """Handle completion of a manual push-to-talk turn and restore hands-free if appropriate."""
+        was_paused = self._hands_free_paused_for_manual_turn
+        self._hands_free_paused_for_manual_turn = False
+
+        if not was_paused:
+            logger.debug("hands_free_resume_skipped_not_paused")
+            return
+
+        if self._hands_free_user_disabled:
+            logger.info("hands_free_resume_skipped_user_disabled")
+            return
+
+        if not self._is_running:
+            logger.debug("hands_free_resume_skipped_not_running")
+            return
+
+        if not self.settings.wake_word.enabled:
+            logger.debug("hands_free_resume_skipped_wake_disabled")
+            return
+
+        if not self.voice_assistant or not self.voice_assistant.wake_detector:
+            logger.debug("hands_free_resume_skipped_no_detector")
+            return
+
+        if self.is_hands_free_running:
+            logger.debug("hands_free_resume_skipped_already_running")
+            return
+
+        logger.info("resuming_hands_free_after_manual_turn")
+        self.start_hands_free_listening()
+
     def start_hands_free_listening(self) -> None:
         """Start continuous background hands-free wake word listening loop."""
+        if not self.async_bridge.is_running:
+            logger.debug("hands_free_start_skipped_bridge_not_running")
+            return
+        if self._hands_free_user_disabled:
+            logger.info("hands_free_start_skipped_user_disabled")
+            return
         if not self.voice_assistant or not self.voice_assistant.wake_detector:
             logger.info("hands_free_start_skipped_no_detector")
             return
@@ -656,6 +752,91 @@ class DesktopApp:
         SettingsDialog(
             parent=self.window,
             settings=self.settings,
+            on_saved=self.apply_updated_settings,
+        )
+
+    def apply_updated_settings(self, new_settings: AppSettings, persist: bool = True) -> None:
+        """Apply updated settings to running application and refresh services.
+
+        Args:
+            new_settings: The validated new AppSettings instance.
+            persist: Whether to save the settings to the user's config store.
+        """
+        old_settings = self.settings
+        old_orchestrator = self.orchestrator
+        old_planner = self.planner
+        old_voice_orchestrator = self.voice_assistant.orchestrator if self.voice_assistant else None
+
+        self.settings = new_settings
+
+        try:
+            self._refresh_orchestrator()
+            if persist:
+                from src.config.settings import save_user_settings
+
+                save_user_settings(new_settings)
+            logger.info(
+                "settings_applied_successfully",
+                llm_provider=new_settings.llm.provider,
+                llm_model=new_settings.llm.model,
+                has_api_key=bool(new_settings.llm.api_key),
+            )
+        except Exception as exc:
+            self.settings = old_settings
+            self.orchestrator = old_orchestrator
+            self.planner = old_planner
+            if self.voice_assistant:
+                self.voice_assistant.orchestrator = old_voice_orchestrator
+            logger.error(
+                "settings_apply_failed_reverting",
+                error=str(exc),
+            )
+            raise
+
+    def _refresh_orchestrator(self) -> None:
+        """Instantiate or refresh the AI orchestrator, planner, and voice assistant."""
+        provider_name = (self.settings.llm.provider or "").strip().lower()
+        if not provider_name:
+            self.orchestrator = None
+            self.planner = None
+            if self.voice_assistant:
+                self.voice_assistant.orchestrator = None
+            logger.info("orchestrator_refresh_skipped_empty_provider")
+            return
+
+        from src.llm.providers.factory import create_llm_provider
+
+        provider = create_llm_provider(self.settings.llm)
+        registry = create_default_windows_registry(memory_service=self.memory_service)
+        perm_mgr = (
+            self.orchestrator.tool_executor.permission_manager
+            if self.orchestrator and self.orchestrator.tool_executor
+            else PermissionManager()
+        )
+        executor = ToolExecutor(registry=registry, permission_manager=perm_mgr)
+
+        if self.settings.planning.enabled:
+            self.planner = Planner(tool_executor=executor, provider=provider)
+        else:
+            self.planner = None
+
+        self.orchestrator = AgentOrchestrator(
+            provider=provider,
+            tool_executor=executor,
+            memory_service=self.memory_service,
+            planner=self.planner,
+        )
+
+        if self.voice_assistant:
+            self.voice_assistant.orchestrator = self.orchestrator
+        else:
+            self._initialize_default_voice_assistant()
+
+        logger.info(
+            "orchestrator_refreshed",
+            provider=provider_name,
+            model=self.settings.llm.model,
+            has_voice=self.voice_assistant is not None,
         )
 
     # ------------------ Window Lifecycle & Shutdown ------------------
@@ -695,10 +876,13 @@ class DesktopApp:
             return
 
         self._is_running = False
+        self._hands_free_paused_for_manual_turn = False
         logger.info("application_shutdown_started")
 
         # 1. Stop Hands-free listening and active plan
         self.stop_hands_free_listening()
+        if self._manual_turn_task and not self._manual_turn_task.done():
+            self._manual_turn_task.cancel()
         if self._active_plan_cancellation:
             self._active_plan_cancellation.set()
 

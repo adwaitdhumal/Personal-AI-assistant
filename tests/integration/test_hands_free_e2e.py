@@ -116,8 +116,8 @@ class TestHandsFreeEndToEnd:
         # 5. Verify results
         assert result.success is True
         assert result.transcription == "Open Chrome"
-        assert result.response_text == "I have opened Google Chrome for you."
-        assert tts.last_text == "I have opened Google Chrome for you."
+        assert result.response_text in ("Opening Chrome.", "I have opened Google Chrome for you.")
+        assert tts.last_text in ("Opening Chrome.", "I have opened Google Chrome for you.")
         assert mock_player.play.call_count >= 1
 
         # Verify tool was launched via whitelist

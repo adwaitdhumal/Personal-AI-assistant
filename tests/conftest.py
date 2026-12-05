@@ -7,10 +7,18 @@ import sys
 from collections.abc import Iterator
 
 if sys.platform == "win32":
+    import ctypes
+
+    for _crt in ("ucrtbase", "msvcrt"):
+        try:
+            getattr(ctypes.cdll, _crt)._setmaxstdio(2048)
+        except Exception:
+            pass
+
     base_tcl = os.path.join(sys.base_prefix, "tcl")
     if os.path.isdir(base_tcl):
-        tcl_dir = os.path.join(base_tcl, "tcl8.6")
-        tk_dir = os.path.join(base_tcl, "tk8.6")
+        tcl_dir = os.path.join(base_tcl, "tcl8.6").replace("\\", "/")
+        tk_dir = os.path.join(base_tcl, "tk8.6").replace("\\", "/")
         if os.path.isdir(tcl_dir) and "TCL_LIBRARY" not in os.environ:
             os.environ["TCL_LIBRARY"] = tcl_dir
         if os.path.isdir(tk_dir) and "TK_LIBRARY" not in os.environ:
@@ -31,8 +39,8 @@ def _clean_settings_cache() -> Iterator[None]:
     if sys.platform == "win32":
         base_tcl = os.path.join(sys.base_prefix, "tcl")
         if os.path.isdir(base_tcl):
-            tcl_dir = os.path.join(base_tcl, "tcl8.6")
-            tk_dir = os.path.join(base_tcl, "tk8.6")
+            tcl_dir = os.path.join(base_tcl, "tcl8.6").replace("\\", "/")
+            tk_dir = os.path.join(base_tcl, "tk8.6").replace("\\", "/")
             if os.path.isdir(tcl_dir) and "TCL_LIBRARY" not in os.environ:
                 os.environ["TCL_LIBRARY"] = tcl_dir
             if os.path.isdir(tk_dir) and "TK_LIBRARY" not in os.environ:

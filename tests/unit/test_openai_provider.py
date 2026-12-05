@@ -205,3 +205,123 @@ class TestOpenAIProvider:
         with pytest.raises(LLMProviderError) as exc_info:
             await provider.complete(messages)
         assert exc_info.value.provider == "openai"
+
+    async def test_complete_strips_orchestration_params_and_preserves_sdk_kwargs(self) -> None:
+        """Known orchestration arguments are stripped, while valid SDK parameters are preserved."""
+        mock_client = MagicMock()
+        mock_client.chat.completions.create = AsyncMock(
+            return_value=_build_mock_completion_response(content="Filtered successfully")
+        )
+
+        provider = OpenAIProvider(api_key="test-key", client=mock_client)
+        messages = [Message(role=MessageRole.USER, content="Hello")]
+
+        async def fake_confirm(tool_call: Any) -> bool:
+            return True
+
+        def fake_activity(tool_name: str, desc: str) -> None:
+            pass
+
+        response = await provider.complete(
+            messages,
+            on_confirmation=fake_confirm,
+            on_tool_activity=fake_activity,
+            use_planning=True,
+            cancellation_event=MagicMock(),
+            cancellation_token=MagicMock(),
+            cancel_event=MagicMock(),
+            seed=42,  # Valid SDK kwarg that should remain
+            tools=[{"type": "function", "function": {"name": "test_fn"}}],
+        )
+
+        assert response.content == "Filtered successfully"
+        mock_client.chat.completions.create.assert_awaited_once()
+        call_kwargs = mock_client.chat.completions.create.call_args.kwargs
+
+        # Valid SDK kwargs are preserved
+        assert call_kwargs["seed"] == 42
+        assert len(call_kwargs["tools"]) == 1
+        assert call_kwargs["stream"] is False
+
+        # Known orchestration kwargs must not reach SDK
+        for forbidden in (
+            "on_confirmation",
+            "on_tool_activity",
+            "use_planning",
+            "cancellation_event",
+            "cancellation_token",
+            "cancel_event",
+        ):
+            assert forbidden not in call_kwargs
+
+    async def test_complete_stream_strips_orchestration_params_and_preserves_sdk_kwargs(self) -> None:
+        """Stream requests must strip orchestration params and forward valid SDK kwargs."""
+        mock_client = MagicMock()
+
+        async def mock_chunk_generator() -> Any:
+            yield _build_mock_stream_chunk(content="Streamed")
+
+        mock_client.chat.completions.create = AsyncMock(return_value=mock_chunk_generator())
+
+        provider = OpenAIProvider(api_key="test-key", client=mock_client)
+        messages = [Message(role=MessageRole.USER, content="Stream")]
+
+        chunks = []
+        async for chunk in provider.complete_stream(
+            messages,
+            on_confirmation=MagicMock(),
+            on_tool_activity=MagicMock(),
+            use_planning=True,
+            cancellation_token="token-123",
+            seed=99,
+        ):
+            chunks.append(chunk.content)
+
+        assert "".join(chunks) == "Streamed"
+        mock_client.chat.completions.create.assert_awaited_once()
+        call_kwargs = mock_client.chat.completions.create.call_args.kwargs
+
+        assert call_kwargs["seed"] == 99
+        assert call_kwargs["stream"] is True
+        for forbidden in ("on_confirmation", "on_tool_activity", "use_planning", "cancellation_token"):
+            assert forbidden not in call_kwargs
+
+    async def test_complete_stream_cancellation_closes_underlying_stream(self) -> None:
+        """Breaking from stream iteration safely invokes close() on the underlying stream."""
+        mock_client = MagicMock()
+        mock_stream = MagicMock()
+        mock_stream.close = AsyncMock()
+
+        async def mock_chunk_generator() -> Any:
+            yield _build_mock_stream_chunk(content="Chunk 1")
+            yield _build_mock_stream_chunk(content="Chunk 2")
+
+        mock_stream.__aiter__ = lambda self: mock_chunk_generator()
+        mock_client.chat.completions.create = AsyncMock(return_value=mock_stream)
+
+        provider = OpenAIProvider(api_key="test-key", client=mock_client)
+        messages = [Message(role=MessageRole.USER, content="Stream")]
+
+        received = []
+        gen = provider.complete_stream(messages)
+        async for chunk in gen:
+            received.append(chunk.content)
+            break  # Simulate consumer cancellation after first chunk
+        await gen.aclose()
+
+        assert received == ["Chunk 1"]
+        mock_stream.close.assert_awaited_once()
+
+    async def test_complete_passes_unsupported_arguments_to_sdk_without_silent_dropping(self) -> None:
+        """Unsupported non-orchestration kwargs are forwarded to SDK so unexpected arguments are not silently hidden."""
+        mock_client = MagicMock()
+        mock_client.chat.completions.create = AsyncMock(
+            return_value=_build_mock_completion_response(content="OK")
+        )
+
+        provider = OpenAIProvider(api_key="test-key", client=mock_client)
+        messages = [Message(role=MessageRole.USER, content="Hello")]
+
+        await provider.complete(messages, custom_sdk_extension="value_123")
+        call_kwargs = mock_client.chat.completions.create.call_args.kwargs
+        assert call_kwargs["custom_sdk_extension"] == "value_123"

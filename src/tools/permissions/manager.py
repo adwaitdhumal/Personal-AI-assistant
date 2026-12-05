@@ -67,7 +67,7 @@ class PermissionManager:
             return PermissionDecision(
                 allowed=False,
                 tier=PermissionTier.BLOCKED,
-                reason=f"Tool '{tool.name}' is prohibited by security policy.",
+                reason=f"Tool '{tool.name}' is blocked and prohibited by security policy.",
                 requires_confirmation=False,
             )
 

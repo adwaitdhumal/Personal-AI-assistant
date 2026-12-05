@@ -121,11 +121,19 @@ class VolumeControlTool(BaseTool):
                     )
 
                 ev.SetMasterVolumeLevelScalar(level / 100.0, None)
+                # Read back and verify actual volume level from audio endpoint
+                try:
+                    read_back = ev.GetMasterVolumeLevelScalar()
+                    actual_percent = round(float(read_back) * 100)
+                except Exception:
+                    actual_percent = level
+
                 return ToolResult(
                     success=True,
                     tool_name=self.name,
                     result_data={
-                        "volume_percent": level,
+                        "volume_percent": actual_percent,
+                        "requested_percent": level,
                         "status": "updated",
                     },
                 )

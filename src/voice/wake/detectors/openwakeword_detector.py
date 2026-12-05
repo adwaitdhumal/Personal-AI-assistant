@@ -69,6 +69,9 @@ class OpenWakeWordDetector:
         self._consecutive_hits: int = 0
         self._cooldown_remaining_frames: int = 0
         self._logger = get_logger("voice.wake.openwakeword")
+        self._last_reset_log_time: float = 0.0
+        self._last_crossing_log_time: float = 0.0
+        self._last_confidence_log_time: float = 0.0
 
     @property
     def is_available(self) -> bool:
@@ -91,7 +94,20 @@ class OpenWakeWordDetector:
         return self._model_path
 
     async def start(self) -> None:
-        """Initialize the openWakeWord model."""
+        """Initialize the openWakeWord model or reuse warm instance."""
+        if self._model is not None:
+            self._consecutive_hits = 0
+            # Reset openWakeWord model prediction and preprocessor buffers so
+            # past speech or transient features do not leak into this session
+            if hasattr(self._model, "reset"):
+                try:
+                    self._model.reset()
+                except Exception as e:
+                    self._logger.debug("openwakeword_model_reset_failed", error=str(e))
+            # Preserve self._cooldown_remaining_frames if active; do not blindly set to zero
+            self._state = WakeWordState.LISTENING
+            return
+
         if not _HAS_OPENWAKEWORD:
             self._state = WakeWordState.ERROR
             raise WakeWordEngineUnavailableError(
@@ -171,7 +187,11 @@ class OpenWakeWordDetector:
     async def cancel(self) -> None:
         """Cancel listening."""
         self._consecutive_hits = 0
-        self._cooldown_remaining_frames = 0
+        if self._model is not None and hasattr(self._model, "reset"):
+            try:
+                self._model.reset()
+            except Exception:
+                pass
         self._state = WakeWordState.IDLE
 
     def reset(self) -> None:
@@ -223,8 +243,10 @@ class OpenWakeWordDetector:
                 if float(score) >= effective_threshold:
                     score_meets_threshold = True
 
-            min_consecutive = getattr(self._config, "temporal_verification_frames", 4)
+            min_consecutive = getattr(self._config, "temporal_verification_frames", 2)
             cooldown_target_frames = getattr(self._config, "cooldown_frames", 12)
+
+            prev_consecutive = self._consecutive_hits
 
             # Enforce cooldown frame suppression
             if self._cooldown_remaining_frames > 0:
@@ -237,12 +259,43 @@ class OpenWakeWordDetector:
             else:
                 self._consecutive_hits = 0
 
+            reset_logged = False
+            if prev_consecutive > 0 and self._consecutive_hits == 0:
+                reset_logged = True
+                now_mono = time.monotonic()
+                if now_mono - self._last_reset_log_time >= 2.0:
+                    self._last_reset_log_time = now_mono
+                    self._logger.info(
+                        "openwakeword_consecutive_reset",
+                        confidence=round(max_conf, 4),
+                        threshold=round(effective_threshold, 4),
+                        consecutive_hits=0,
+                        required_consecutive=min_consecutive,
+                        previous_consecutive=prev_consecutive,
+                        cooldown_remaining=self._cooldown_remaining_frames,
+                    )
+                else:
+                    self._logger.debug(
+                        "openwakeword_consecutive_reset",
+                        previous_consecutive=prev_consecutive,
+                        max_conf=max_conf,
+                        effective_threshold=effective_threshold,
+                        cooldown_remaining=self._cooldown_remaining_frames,
+                    )
+
             detected = self._consecutive_hits >= min_consecutive
 
             if detected:
                 self._state = WakeWordState.DETECTED
                 self._consecutive_hits = 0
                 self._cooldown_remaining_frames = cooldown_target_frames
+                self._logger.info(
+                    "openwakeword_triggered",
+                    phrase=self._phrase,
+                    confidence=max_conf,
+                    temporal_verified_frames=min_consecutive,
+                    cooldown_frames=cooldown_target_frames,
+                )
                 return WakeDetectionResult(
                     detected=True,
                     phrase=self._phrase,
@@ -253,7 +306,42 @@ class OpenWakeWordDetector:
                         "predictions": predictions,
                         "temporal_verified_frames": min_consecutive,
                         "cooldown_frames": cooldown_target_frames,
+                        "peak_confidence": max_conf,
+                        "consecutive_hits": min_consecutive,
                     },
+                )
+
+            # Rate-limited INFO diagnostics for threshold crossing and near-threshold confidence
+            now_mono = time.monotonic()
+            if score_meets_threshold and not detected:
+                if now_mono - self._last_crossing_log_time >= 2.0:
+                    self._last_crossing_log_time = now_mono
+                    self._logger.info(
+                        "openwakeword_threshold_crossing",
+                        confidence=round(max_conf, 4),
+                        threshold=round(effective_threshold, 4),
+                        consecutive_hits=self._consecutive_hits,
+                        required_consecutive=min_consecutive,
+                    )
+            elif max_conf >= 0.25 and not detected and not reset_logged:
+                if now_mono - self._last_confidence_log_time >= 2.0:
+                    self._last_confidence_log_time = now_mono
+                    self._logger.info(
+                        "openwakeword_confidence_activity",
+                        confidence=round(max_conf, 4),
+                        threshold=round(effective_threshold, 4),
+                        consecutive_hits=self._consecutive_hits,
+                        required_consecutive=min_consecutive,
+                    )
+
+            if max_conf >= 0.2 or self._consecutive_hits > 0:
+                self._logger.debug(
+                    "openwakeword_frame_score",
+                    max_conf=max_conf,
+                    consecutive_hits=self._consecutive_hits,
+                    min_consecutive=min_consecutive,
+                    effective_threshold=effective_threshold,
+                    cooldown_remaining=self._cooldown_remaining_frames,
                 )
 
             return WakeDetectionResult(
@@ -265,6 +353,7 @@ class OpenWakeWordDetector:
                     "engine": "openwakeword",
                     "consecutive_hits": self._consecutive_hits,
                     "cooldown_remaining": self._cooldown_remaining_frames,
+                    "peak_confidence": max_conf,
                 },
             )
         except Exception as e:

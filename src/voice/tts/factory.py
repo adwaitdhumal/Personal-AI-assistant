@@ -35,6 +35,10 @@ def create_tts_provider(settings: TTSSettings) -> TTSProvider:
     if provider_name in ("sapi", "windows", "windows-sapi", "local"):
         return WindowsSapiTTSProvider()
 
+    import sys
+    if not provider_name and sys.platform == "win32":
+        return WindowsSapiTTSProvider()
+
     if provider_name == "mock":
         return MockTTSProvider()
 

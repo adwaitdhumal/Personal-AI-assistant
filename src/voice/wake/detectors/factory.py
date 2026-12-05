@@ -4,11 +4,14 @@ from __future__ import annotations
 
 from typing import Any
 
+from src.config.logging import get_logger
 from src.config.settings import WakeWordSettings, get_settings
 from src.voice.wake.detectors.mock_detector import MockWakeWordDetector
 from src.voice.wake.detectors.openwakeword_detector import OpenWakeWordDetector
 from src.voice.wake.interfaces.detector import WakeWordDetector
 from src.voice.wake.interfaces.models import WakeWordConfig
+
+logger = get_logger("voice.wake.factory")
 
 
 def create_wake_word_detector(
@@ -27,14 +30,17 @@ def create_wake_word_detector(
     Raises:
         ValueError: If an unsupported detector name is specified.
     """
+    raw_detector = kwargs.get("detector") or kwargs.get("provider")
     if isinstance(settings, str):
         detector_type = settings.lower().strip()
         settings = get_settings().wake_word
     elif settings is None:
         settings = get_settings().wake_word
-        detector_type = kwargs.get("detector", settings.detector).lower().strip()
+        detector_val = raw_detector or getattr(settings, "provider", None) or settings.detector
+        detector_type = str(detector_val).lower().strip()
     else:
-        detector_type = kwargs.get("detector", settings.detector).lower().strip()
+        detector_val = raw_detector or getattr(settings, "provider", None) or settings.detector
+        detector_type = str(detector_val).lower().strip()
     phrase = kwargs.get("phrase", settings.phrase)
     sensitivity = kwargs.get(
         "sensitivity",
@@ -58,6 +64,15 @@ def create_wake_word_detector(
         model_path=model_path,
         enabled=settings.enabled,
         temporal_verification_frames=temporal_verification,
+    )
+
+    logger.info(
+        "wake_word_detector_created",
+        detector=detector_type,
+        phrase=phrase,
+        effective_threshold=config.effective_threshold,
+        effective_temporal_frames=config.temporal_verification_frames,
+        cooldown_frames=config.cooldown_frames,
     )
 
     forbid_mock = kwargs.get("forbid_mock", False)

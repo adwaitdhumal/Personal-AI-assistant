@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import json
 import subprocess
 
 from src.voice.interfaces.exceptions import TTSProviderError
@@ -37,15 +36,16 @@ class WindowsSapiTTSProvider:
 
         clean_text = text.strip()
 
-        # Build PowerShell command to synthesize into an in-memory stream and return base64
-        escaped_text = json.dumps(clean_text)  # safely escapes quotes and newlines
+        # Encode speech text as Base64 UTF-8 to prevent quote interpolation,
+        # backslash escaping, and shell interpretation issues in PowerShell.
+        b64_text = base64.b64encode(clean_text.encode("utf-8")).decode("ascii")
         ps_script = (
             "Add-Type -AssemblyName System.Speech; "
             "$synth = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
-            f"$synth.Speak({escaped_text}); "
             "$ms = New-Object System.IO.MemoryStream; "
             "$synth.SetOutputToWaveStream($ms); "
-            f"$synth.Speak({escaped_text}); "
+            f"$text = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('{b64_text}')); "
+            "$synth.Speak($text); "
             "[System.Convert]::ToBase64String($ms.ToArray())"
         )
 

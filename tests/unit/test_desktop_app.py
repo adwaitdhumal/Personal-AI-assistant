@@ -4,9 +4,16 @@ from __future__ import annotations
 
 import asyncio
 import datetime
+import os
+import sys
 import tkinter as tk
 from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
+
+if sys.platform == "win32":
+    for _lib_var in ("TCL_LIBRARY", "TK_LIBRARY"):
+        if _lib_var in os.environ:
+            os.environ[_lib_var] = os.environ[_lib_var].replace("\\", "/")
 
 from src.agent.orchestrator.orchestrator import AgentOrchestrator
 from src.config.settings import AppSettings
@@ -280,7 +287,8 @@ class TestDialogs:
 
     def test_settings_dialog_validation(self, tk_root) -> None:
         settings = AppSettings()
-        dialog = SettingsDialog(parent=tk_root, settings=settings)
+        mock_on_saved = MagicMock()
+        dialog = SettingsDialog(parent=tk_root, settings=settings, on_saved=mock_on_saved)
 
         # Valid setting
         dialog._vars["planning_max_steps"].set("5")
@@ -289,6 +297,8 @@ class TestDialogs:
 
         with patch("tkinter.messagebox.showinfo"):
             dialog._handle_save()
+
+        mock_on_saved.assert_called_once()
 
 
 class TestMainWindowAndApp:
@@ -413,6 +423,128 @@ class TestMainWindowAndApp:
         time.sleep(0.05)
         app.shutdown()
         assert not app.is_hands_free_running
+
+    def test_desktop_app_auto_starts_hands_free_with_visible_window(self) -> None:
+        """Verify hands-free listening automatically starts when start_minimized=False (--show)."""
+        settings = AppSettings(start_minimized=False, wake_word={"enabled": True})
+        mock_voice = MagicMock(spec=VoiceAssistant)
+        mock_voice.wake_detector = MagicMock()
+        mock_voice.state_machine = VoiceStateMachine()
+        mock_voice.state = VoiceState.IDLE
+
+        async def _mock_run_hands_free(stop_event=None, **kwargs):
+            try:
+                if stop_event:
+                    await stop_event.wait()
+            except asyncio.CancelledError:
+                pass
+            if False:
+                yield
+
+        mock_voice.run_hands_free = _mock_run_hands_free
+
+        app = DesktopApp(
+            settings=settings,
+            voice_assistant=mock_voice,
+            headless=True,
+        )
+        app.start()
+
+        assert app.is_running
+        assert app.window.state() == "normal"
+        assert app.is_hands_free_running
+        assert app._hands_free_task is not None
+
+        import time
+        time.sleep(0.05)
+        app.shutdown()
+        assert not app.is_hands_free_running
+
+    def test_desktop_app_auto_starts_hands_free_with_minimized_window(self) -> None:
+        """Verify hands-free listening automatically starts when start_minimized=True."""
+        settings = AppSettings(start_minimized=True, wake_word={"enabled": True})
+        mock_voice = MagicMock(spec=VoiceAssistant)
+        mock_voice.wake_detector = MagicMock()
+        mock_voice.state_machine = VoiceStateMachine()
+        mock_voice.state = VoiceState.IDLE
+
+        async def _mock_run_hands_free(stop_event=None, **kwargs):
+            try:
+                if stop_event:
+                    await stop_event.wait()
+            except asyncio.CancelledError:
+                pass
+            if False:
+                yield
+
+        mock_voice.run_hands_free = _mock_run_hands_free
+
+        app = DesktopApp(
+            settings=settings,
+            voice_assistant=mock_voice,
+            headless=True,
+        )
+        app.start()
+
+        assert app.is_running
+        assert app.window.state() == "withdrawn"
+        assert app.is_hands_free_running
+        assert app._hands_free_task is not None
+
+        import time
+        time.sleep(0.05)
+        app.shutdown()
+        assert not app.is_hands_free_running
+
+    def test_desktop_app_disabled_wake_word_prevents_auto_start(self) -> None:
+        """Verify disabled wake-word configuration prevents hands-free listening from starting."""
+        settings = AppSettings(start_minimized=False, wake_word={"enabled": False})
+        mock_voice = MagicMock(spec=VoiceAssistant)
+        mock_voice.wake_detector = MagicMock()
+        mock_voice.state_machine = VoiceStateMachine()
+        mock_voice.state = VoiceState.IDLE
+
+        app = DesktopApp(
+            settings=settings,
+            voice_assistant=mock_voice,
+            headless=True,
+        )
+        app.start()
+
+        assert app.is_running
+        assert not app.is_hands_free_running
+        assert app._hands_free_task is None
+
+        app.shutdown()
+
+    def test_desktop_app_startup_failure_handling_and_duplicate_prevention(self) -> None:
+        """Verify detector unreadiness or task exceptions do not crash startup, and duplicate starts are prevented."""
+        settings = AppSettings(start_minimized=False, wake_word={"enabled": True})
+        mock_voice = MagicMock(spec=VoiceAssistant)
+        mock_detector = MagicMock()
+        mock_detector.is_available = False  # Unavailable engine
+        mock_voice.wake_detector = mock_detector
+        mock_voice.state_machine = VoiceStateMachine()
+        mock_voice.state = VoiceState.IDLE
+
+        app = DesktopApp(
+            settings=settings,
+            voice_assistant=mock_voice,
+            headless=True,
+        )
+        app.start()
+
+        assert app.is_running
+        assert not app.is_hands_free_running
+
+        # Now test when start_hands_free_listening throws exception during task creation
+        mock_detector.is_available = True
+        with patch.object(app, "start_hands_free_listening", side_effect=RuntimeError("AsyncBridge loop stopped")):
+            # Should catch and log warning without raising
+            app._safe_auto_start_hands_free()
+            assert not app.is_hands_free_running
+
+        app.shutdown()
 
     def test_desktop_app_graceful_startup_when_detector_missing_or_fails(self) -> None:
         """Verify app starts cleanly in tray without crash when wake detector is absent or fails."""
@@ -545,7 +677,7 @@ class TestMainWindowAndApp:
                 async def _run():
                     return await app.prompt_permission("test_tool", {"arg": "val"})
 
-                app.async_bridge.run_coroutine(_run())
+                fut = app.async_bridge.run_coroutine(_run())
                 import time
                 for _ in range(20):
                     time.sleep(0.05)
@@ -555,6 +687,9 @@ class TestMainWindowAndApp:
 
                 assert mock_show.called
                 assert app.window.state() == "normal"
+                if fut:
+                    fut.result(timeout=2.0)
+                app.async_bridge.drain_ui_queue()
 
         app.shutdown()
 
@@ -578,6 +713,258 @@ class TestMainWindowAndApp:
             mock_dialog.assert_called_once_with(
                 parent=app.window,
                 settings=app.settings,
+                on_saved=app.apply_updated_settings,
             )
+
+        app.shutdown()
+
+    def test_desktop_app_voice_unconfigured_stt_displays_clear_diagnostic(self) -> None:
+        """Verify unconfigured STT provider records clear diagnostic surfaced to user on mic toggle."""
+        settings = AppSettings(stt={"provider": ""})
+        mock_orchestrator = MagicMock(spec=AgentOrchestrator)
+
+        app = DesktopApp(
+            settings=settings,
+            orchestrator=mock_orchestrator,
+            voice_assistant=None,
+            headless=True,
+        )
+        app.initialize_services()
+        app.start()
+
+        assert app.voice_assistant is None
+        assert app._voice_init_error is not None
+        assert "STT" in app._voice_init_error
+
+        # Toggle mic shows actionable message instead of generic "not configured"
+        with patch.object(app.window, "show_error") as mock_error:
+            app.handle_mic_toggle()
+            mock_error.assert_called_once()
+            call_arg = mock_error.call_args[0][0]
+            assert "Voice assistant unavailable" in call_arg
+            assert "STT" in call_arg
+
+        app.shutdown()
+
+    def test_desktop_app_preserves_text_chat_when_voice_fails(self) -> None:
+        """Verify text-only chat continues functioning when voice initialization fails."""
+        settings = AppSettings(stt={"provider": ""})
+        mock_orchestrator = MagicMock(spec=AgentOrchestrator)
+        mock_orchestrator.handle_message_stream.return_value = (c for c in ["Echo", " ", "response"])
+
+        app = DesktopApp(
+            settings=settings,
+            orchestrator=mock_orchestrator,
+            voice_assistant=None,
+            headless=True,
+        )
+        app.initialize_services()
+        app.start()
+
+        assert app.voice_assistant is None
+        assert app.orchestrator is not None
+
+        # User message executes streaming conversation without error
+        app.handle_user_message("Hello Addy")
+        assert app.window is not None
+
+        app.shutdown()
+
+
+class TestDesktopAppVoiceHandsFreeResume:
+    """Regression tests for restoring hands-free listening after manual mic turns."""
+
+    def _create_mock_voice_assistant(self):
+        mock_voice = MagicMock(spec=VoiceAssistant)
+        mock_voice.wake_detector = MagicMock()
+        mock_voice.state_machine = VoiceStateMachine()
+        mock_voice.state = VoiceState.IDLE
+
+        async def _mock_run(stop_event=None, **kwargs):
+            try:
+                if stop_event:
+                    await stop_event.wait()
+            except asyncio.CancelledError:
+                pass
+            if False:
+                yield
+
+        mock_voice.run_hands_free = _mock_run
+        mock_voice.listen_and_respond = AsyncMock()
+        return mock_voice
+
+    def test_successful_manual_turn_resumes_hands_free(self) -> None:
+        """Verify successful manual PTT turn automatically restores hands-free listening."""
+        import time
+
+        settings = AppSettings(start_minimized=True)
+        mock_voice = self._create_mock_voice_assistant()
+
+        app = DesktopApp(
+            settings=settings,
+            voice_assistant=mock_voice,
+            headless=True,
+        )
+        app.start()
+        time.sleep(0.05)
+        assert app.is_hands_free_running
+
+        # 1. User presses mic button to start manual turn
+        app.handle_mic_toggle()
+        # Hands-free is paused and flag is set
+        assert app._hands_free_paused_for_manual_turn is True
+        assert not app.is_hands_free_running
+
+        # 2. Allow async manual turn to complete
+        time.sleep(0.1)
+        app.async_bridge.drain_ui_queue()
+
+        # 3. Verify hands-free listening has resumed
+        assert app.is_hands_free_running
+        assert app._hands_free_paused_for_manual_turn is False
+        mock_voice.listen_and_respond.assert_awaited_once()
+
+        app.shutdown()
+
+    def test_failed_manual_turn_resumes_hands_free(self) -> None:
+        """Verify hands-free listening is restored even if manual turn encounters an error."""
+        import time
+
+        settings = AppSettings(start_minimized=True)
+        mock_voice = self._create_mock_voice_assistant()
+        mock_voice.listen_and_respond = AsyncMock(side_effect=RuntimeError("Microphone read error"))
+
+        app = DesktopApp(
+            settings=settings,
+            voice_assistant=mock_voice,
+            headless=True,
+        )
+        app.start()
+        time.sleep(0.05)
+        assert app.is_hands_free_running
+
+        # Trigger manual turn which will fail
+        app.handle_mic_toggle()
+        time.sleep(0.1)
+        app.async_bridge.drain_ui_queue()
+
+        # Verify hands-free restored despite error
+        assert app.is_hands_free_running
+        assert app._hands_free_paused_for_manual_turn is False
+
+        app.shutdown()
+
+    def test_explicitly_disabled_hands_free_remains_disabled(self) -> None:
+        """Verify explicitly disabled hands-free mode is not resumed after manual turn."""
+        import time
+
+        settings = AppSettings(start_minimized=True)
+        mock_voice = self._create_mock_voice_assistant()
+
+        app = DesktopApp(
+            settings=settings,
+            voice_assistant=mock_voice,
+            headless=True,
+        )
+        app.start()
+        time.sleep(0.05)
+        assert app.is_hands_free_running
+
+        # User explicitly toggles voice off via tray
+        app.handle_tray_voice_toggle()
+        assert not app.is_hands_free_running
+        assert app._hands_free_user_disabled is True
+
+        # Now user clicks manual mic button
+        app.handle_mic_toggle()
+        assert app._hands_free_paused_for_manual_turn is False  # wasn't running
+        time.sleep(0.1)
+        app.async_bridge.drain_ui_queue()
+
+        # Must remain disabled
+        assert not app.is_hands_free_running
+        assert app._hands_free_user_disabled is True
+
+        app.shutdown()
+
+    def test_repeated_callbacks_do_not_start_duplicate_listeners(self) -> None:
+        """Verify repeated invocations of _on_manual_turn_finished do not duplicate listeners."""
+        import time
+
+        settings = AppSettings(start_minimized=True)
+        mock_voice = self._create_mock_voice_assistant()
+
+        app = DesktopApp(
+            settings=settings,
+            voice_assistant=mock_voice,
+            headless=True,
+        )
+        app.start()
+        time.sleep(0.05)
+
+        # Simulate paused turn
+        app.stop_hands_free_listening()
+        app._hands_free_paused_for_manual_turn = True
+
+        # First call resumes
+        app._on_manual_turn_finished()
+        assert app.is_hands_free_running
+        first_task = app._hands_free_task
+
+        # Second call is ignored (already resumed, flag was cleared)
+        app._on_manual_turn_finished()
+        assert app.is_hands_free_running
+        assert app._hands_free_task is first_task
+
+        app.shutdown()
+
+    def test_application_shutdown_does_not_restart_listener(self) -> None:
+        """Verify shutdown prevents any pending completion callback from restarting hands-free."""
+        import time
+
+        settings = AppSettings(start_minimized=True)
+        mock_voice = self._create_mock_voice_assistant()
+
+        app = DesktopApp(
+            settings=settings,
+            voice_assistant=mock_voice,
+            headless=True,
+        )
+        app.start()
+        time.sleep(0.05)
+
+        app._hands_free_paused_for_manual_turn = True
+        app.shutdown()
+        assert not app.is_running
+        assert not app.is_hands_free_running
+
+        # Delayed callback arrives after shutdown
+        app._on_manual_turn_finished()
+        assert not app.is_hands_free_running
+
+    def test_existing_manual_push_to_talk_behavior_functional_when_wake_word_disabled(self) -> None:
+        """Verify standard push-to-talk continues functioning normally when wake word is disabled."""
+        import time
+
+        settings = AppSettings(start_minimized=True, wake_word={"enabled": False})
+        mock_voice = self._create_mock_voice_assistant()
+        mock_voice.wake_detector = None  # No detector
+
+        app = DesktopApp(
+            settings=settings,
+            voice_assistant=mock_voice,
+            headless=True,
+        )
+        app.start()
+        time.sleep(0.05)
+        assert not app.is_hands_free_running
+
+        app.handle_mic_toggle()
+        time.sleep(0.1)
+        app.async_bridge.drain_ui_queue()
+
+        mock_voice.listen_and_respond.assert_awaited_once()
+        assert not app.is_hands_free_running
+        assert app._hands_free_paused_for_manual_turn is False
 
         app.shutdown()

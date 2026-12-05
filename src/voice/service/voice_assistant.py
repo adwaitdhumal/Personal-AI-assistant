@@ -11,6 +11,7 @@ machine management, self-activation prevention, and one-shot utterance support.
 from __future__ import annotations
 
 import asyncio
+import re
 from typing import AsyncIterator, Callable
 
 from pydantic import BaseModel
@@ -29,9 +30,98 @@ from src.voice.interfaces.models import AudioData
 from src.voice.interfaces.stt import STTProvider
 from src.voice.interfaces.tts import TTSProvider
 from src.voice.service.state_machine import VoiceState, VoiceStateMachine
+from src.voice.tts.normalizer import normalize_for_speech
 from src.voice.wake.interfaces.detector import WakeWordDetector
 from src.voice.wake.interfaces.models import WakeDetectionResult
 from src.voice.wake.interfaces.exceptions import WakeWordError
+
+
+_WHISPER_NOISE_TAG_RE = re.compile(
+    r"^[\(\[\*][a-zA-Z0-9_\s\-\.\,\!\?]+[\)\]\*]$",
+    re.IGNORECASE,
+)
+
+_COMMON_NOISE_HALLUCINATIONS = {
+    "thank you",
+    "thank you.",
+    "thanks for watching",
+    "thanks for watching.",
+    "thanks for watching!",
+    "please subscribe",
+    "please subscribe.",
+    "subscribe",
+    "subscribe.",
+    "you",
+    "you.",
+    "the",
+    "the.",
+    "a",
+    "i",
+    "i'm sorry to find",
+    "i'm sorry to find.",
+    "i'm sorry.",
+    "i don't know how to do that",
+    "i don't know how to do that.",
+    "i don't know.",
+    "i don't know",
+}
+
+_NOISE_SUBSTRING_MARKERS = (
+    "subtitles by",
+    "translated by",
+    "transcribed by",
+    "captioned by",
+    "all rights reserved",
+    "amara.org",
+)
+
+
+def is_unintelligible_or_noise(text: str) -> bool:
+    """Determine whether transcribed text represents silence, noise, or a known STT hallucination.
+
+    Args:
+        text: Raw transcription string from the STT provider.
+
+    Returns:
+        True if the text is empty, punctuation-only, a non-speech tag, or a known
+        hallucination; False if it represents an intelligible candidate command.
+    """
+    if not text or not text.strip():
+        return True
+
+    stripped = text.strip()
+
+    # 1. Check if string contains no alphanumeric characters (e.g. '.', '...', '???', '---', ',')
+    alnum_content = re.sub(r"[^\w\s]", "", stripped).strip()
+    if not alnum_content:
+        return True
+
+    # 2. Too short to be a meaningful command (e.g., single stray letter from audio artifact), but allow single digits (e.g. '1')
+    if len(alnum_content) < 2 and not alnum_content.isdigit():
+        return True
+
+    # 3. Audio tags like [music], (applause), *laughter*, [blank_audio], [silence]
+    if _WHISPER_NOISE_TAG_RE.match(stripped):
+        return True
+
+    # Musical note or sound symbol characters
+    if any(char in stripped for char in ("♪", "♫", "♬", "♩")):
+        return True
+
+    # 4. Known Whisper silence/noise phantom hallucinations (case-insensitive)
+    lower = stripped.lower()
+    if lower in _COMMON_NOISE_HALLUCINATIONS:
+        return True
+
+    if alnum_content.lower() in _COMMON_NOISE_HALLUCINATIONS:
+        return True
+
+    # 5. Subtitle credits and artifact phrases
+    for marker in _NOISE_SUBSTRING_MARKERS:
+        if marker in lower:
+            return True
+
+    return False
 
 
 def is_audio_capture_error(exc: BaseException) -> bool:
@@ -88,6 +178,7 @@ class VoiceAssistant:
         recovery_max_delay: float = 30.0,
         recovery_max_consecutive_failures: int = 5,
         on_audio_status_change: Callable[[bool, str], None] | None = None,
+        on_confirmation: Any | None = None,
     ) -> None:
         self._orchestrator = orchestrator
         self._stt = stt
@@ -104,8 +195,10 @@ class VoiceAssistant:
         self._recovery_max_delay = recovery_max_delay
         self._recovery_max_consecutive_failures = recovery_max_consecutive_failures
         self._on_audio_status_change = on_audio_status_change
+        self._on_confirmation = on_confirmation
         self._consecutive_capture_failures = 0
         self._is_audio_degraded = False
+        self._cached_prompt_audio: AudioData | None = None
         self._logger = get_logger("voice.assistant")
 
     @property
@@ -165,6 +258,28 @@ class VoiceAssistant:
         if audio.is_empty:
             raise EmptyAudioError("Cannot process empty audio.")
 
+        # Digital silence check: if PCM signal energy is negligible (< 15.0 RMS), reject before STT
+        if self._recorder is not None and audio.duration_seconds >= 1.0:
+            try:
+                # Read raw PCM from WAV content (skip 44 byte header if WAV)
+                raw_pcm = audio.content[44:] if audio.format.lower() == "wav" and len(audio.content) > 44 else audio.content
+                rms = AudioRecorder._compute_pcm_rms(raw_pcm)
+                if rms < 15.0:
+                    self._logger.info(
+                        "audio_rejected_as_silence",
+                        rms=round(rms, 2),
+                        duration=round(audio.duration_seconds, 2),
+                    )
+                    self._state_machine.transition_to(VoiceState.IDLE, reason="rejected_silence_audio")
+                    return VoiceTurnResult(
+                        transcription="",
+                        response_text="",
+                        audio_output=None,
+                        success=True,
+                    )
+            except Exception:
+                pass
+
         # Transition to processing state if currently idle
         if self._state_machine.current_state in (VoiceState.IDLE, VoiceState.LISTENING_FOR_COMMAND):
             self._state_machine.transition_to(VoiceState.PROCESSING, reason="processing_command_audio")
@@ -182,9 +297,14 @@ class VoiceAssistant:
             self._state_machine.transition_to(VoiceState.IDLE, reason="stt_failed")
             raise
 
-        if not user_text:
-            self._logger.info("transcription_empty")
-            self._state_machine.transition_to(VoiceState.IDLE, reason="empty_transcription")
+        if not user_text or is_unintelligible_or_noise(user_text):
+            self._logger.info(
+                "transcription_rejected_as_noise",
+                reason="noise_or_hallucination" if user_text else "empty_transcription",
+                char_length=len(user_text) if user_text else 0,
+                has_alnum=bool(re.search(r"\w", user_text)) if user_text else False,
+            )
+            self._state_machine.transition_to(VoiceState.IDLE, reason="rejected_noise_transcription")
             return VoiceTurnResult(
                 transcription="",
                 response_text="",
@@ -199,18 +319,24 @@ class VoiceAssistant:
         )
 
         # Delegate pure text conversation to existing AgentOrchestrator
-        response_text = await self._orchestrator.handle_message(user_text)
+        response_text = await self._orchestrator.handle_message(
+            user_text,
+            on_confirmation=self._on_confirmation,
+        )
 
         # Synthesize audio via TTS provider
         audio_output: AudioData | None = None
         try:
+            speech_text = normalize_for_speech(response_text)
             self._logger.debug(
                 "synthesizing_speech",
                 tts_provider=self._tts.provider_name,
-                text_length=len(response_text),
+                text_length=len(speech_text),
+                raw_length=len(response_text),
             )
-            tts_resp = await self._tts.synthesize(response_text)
-            audio_output = tts_resp.audio_data
+            if speech_text:
+                tts_resp = await self._tts.synthesize(speech_text)
+                audio_output = tts_resp.audio_data
         except TTSError as tts_err:
             # Degrade gracefully: return text answer even if voice synthesis fails
             self._logger.warning(
@@ -328,7 +454,7 @@ class VoiceAssistant:
         if audio_stream is not None:
             stream = audio_stream
         elif self._recorder is not None:
-            stream = self._recorder.stream_chunks(chunk_duration=0.1)
+            stream = self._recorder.stream_chunks(chunk_duration=0.08)
         else:
             stream = self._generate_in_memory_stream()
 
@@ -402,73 +528,91 @@ class VoiceAssistant:
                 wake_detection=wake_result,
             )
 
-        command_audio: AudioData | None = None
-
-        # Step 2: One-shot utterance evaluation
-        if (
-            wake_result.remaining_audio is not None
-            and not wake_result.remaining_audio.is_empty
-            and wake_result.remaining_audio.duration_seconds >= 0.5
-        ):
-            self._logger.info(
-                "one_shot_utterance_detected",
-                duration=wake_result.remaining_audio.duration_seconds,
-            )
-            command_audio = wake_result.remaining_audio
-            self._state_machine.transition_to(
-                VoiceState.PROCESSING,
-                reason="one_shot_utterance_command_ready",
-            )
-        else:
-            # Step 3: Two-step flow — prompt user and listen for command
-            if (
-                self._prompt_on_activation
-                and self._player is not None
-                and self._activation_prompt_text
-            ):
-                try:
-                    prompt_tts = await self._tts.synthesize(self._activation_prompt_text)
-                    await self._player.play(prompt_tts.audio_data)
-                except Exception as e:
-                    self._logger.warning("activation_prompt_failed", error=str(e))
-
-            self._state_machine.transition_to(
-                VoiceState.LISTENING_FOR_COMMAND,
-                reason="awaiting_user_command",
-            )
-
-            if self._recorder is None:
-                self._state_machine.transition_to(VoiceState.IDLE, reason="no_recorder_for_command")
-                raise AudioDeviceError("AudioRecorder is required to record user voice command.")
-
-            command_audio = await self._recorder.record(duration=command_duration)
-            self._state_machine.transition_to(
-                VoiceState.PROCESSING,
-                reason="command_audio_recorded",
-            )
-
-        # Step 4: Transcribe and handle command
-        turn_result = await self.process_audio(command_audio)
-        turn_result.wake_detection = wake_result
-
-        # Step 5: Play response on speaker
-        if turn_result.audio_output and self._player is not None:
+        # Stop active continuous wake-listening stream cleanly so microphone is isolated
+        if self._recorder is not None:
             try:
-                await self._player.play(turn_result.audio_output)
-            except Exception as e:
-                self._logger.error("playback_failed", error=str(e))
-                turn_result.error_message = f"Speaker playback failed: {e}"
+                self._recorder.close()
+            except Exception:
+                pass
 
-        # Step 6: Prevent self-activation via post-playback cooldown
-        if self._activation_cooldown > 0:
-            self._logger.debug("self_activation_cooldown", seconds=self._activation_cooldown)
-            await asyncio.sleep(self._activation_cooldown)
+        try:
+            command_audio: AudioData | None = None
 
-        # Step 7: Transition back to IDLE
-        if self._state_machine.current_state == VoiceState.SPEAKING:
-            self._state_machine.transition_to(VoiceState.IDLE, reason="turn_and_cooldown_completed")
+            # Step 2: One-shot utterance evaluation
+            if (
+                wake_result.remaining_audio is not None
+                and not wake_result.remaining_audio.is_empty
+                and wake_result.remaining_audio.duration_seconds >= 0.5
+            ):
+                self._logger.info(
+                    "one_shot_utterance_detected",
+                    duration=wake_result.remaining_audio.duration_seconds,
+                )
+                command_audio = wake_result.remaining_audio
+                self._state_machine.transition_to(
+                    VoiceState.PROCESSING,
+                    reason="one_shot_utterance_command_ready",
+                )
+            else:
+                # Step 3: Two-step flow — prompt user and listen for command
+                if (
+                    self._prompt_on_activation
+                    and self._player is not None
+                    and self._activation_prompt_text
+                ):
+                    try:
+                        # Use cached prompt audio if already synthesized to eliminate subprocess delay
+                        if self._cached_prompt_audio is None:
+                            prompt_text = normalize_for_speech(self._activation_prompt_text)
+                            if prompt_text:
+                                prompt_tts = await self._tts.synthesize(prompt_text)
+                                self._cached_prompt_audio = prompt_tts.audio_data
+                        if self._cached_prompt_audio is not None:
+                            await self._player.play(self._cached_prompt_audio)
+                    except Exception as e:
+                        self._logger.warning("activation_prompt_failed", error=str(e))
 
-        return turn_result
+                self._state_machine.transition_to(
+                    VoiceState.LISTENING_FOR_COMMAND,
+                    reason="awaiting_user_command",
+                )
+
+                if self._recorder is None:
+                    self._state_machine.transition_to(VoiceState.IDLE, reason="no_recorder_for_command")
+                    raise AudioDeviceError("AudioRecorder is required to record user voice command.")
+
+                command_audio = await self._recorder.record(duration=command_duration)
+                self._state_machine.transition_to(
+                    VoiceState.PROCESSING,
+                    reason="command_audio_recorded",
+                )
+
+            # Step 4: Transcribe and handle command
+            turn_result = await self.process_audio(command_audio)
+            turn_result.wake_detection = wake_result
+
+            # Step 5: Play response on speaker
+            if turn_result.audio_output and self._player is not None:
+                try:
+                    await self._player.play(turn_result.audio_output)
+                except Exception as e:
+                    self._logger.error("playback_failed", error=str(e))
+                    turn_result.error_message = f"Speaker playback failed: {e}"
+
+            # Step 6: Prevent self-activation via post-playback cooldown
+            if self._activation_cooldown > 0:
+                self._logger.debug("self_activation_cooldown", seconds=self._activation_cooldown)
+                await asyncio.sleep(self._activation_cooldown)
+
+            # Step 7: Transition back to IDLE
+            if self._state_machine.current_state == VoiceState.SPEAKING:
+                self._state_machine.transition_to(VoiceState.IDLE, reason="turn_and_cooldown_completed")
+
+            return turn_result
+        finally:
+            # Guarantee state machine returns to IDLE if turn was interrupted or failed in non-idle state
+            if self._state_machine.current_state not in (VoiceState.IDLE, VoiceState.LISTENING_FOR_WAKE_WORD, VoiceState.ERROR):
+                self._state_machine.force_state(VoiceState.IDLE, reason="turn_cleanup")
 
     async def run_hands_free(
         self,

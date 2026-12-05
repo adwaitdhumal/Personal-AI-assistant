@@ -26,6 +26,7 @@ dependencies = [
     "openwakeword>=0.6.0",
     "onnxruntime>=1.18.0",
     "pystray>=0.19.5",
+    "faster-whisper>=1.0.0,<2",
 ]
 
 [project.optional-dependencies]

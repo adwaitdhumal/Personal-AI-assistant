@@ -49,14 +49,17 @@ class TestVolumeControlTool:
     async def test_set_volume_success(self) -> None:
         tool = VolumeControlTool()
         mock_ev = MagicMock()
+        mock_ev.GetMasterVolumeLevelScalar.return_value = 0.45
 
         with patch.object(tool, "_get_endpoint_volume", return_value=mock_ev):
             result = await tool.execute({"action": "set", "level_percent": 45})
 
             assert result.success is True
             assert result.result_data["volume_percent"] == 45
+            assert result.result_data["requested_percent"] == 45
             assert result.result_data["status"] == "updated"
             mock_ev.SetMasterVolumeLevelScalar.assert_called_once_with(0.45, None)
+            mock_ev.GetMasterVolumeLevelScalar.assert_called_once()
 
     async def test_set_volume_range_validation(self) -> None:
         tool = VolumeControlTool()

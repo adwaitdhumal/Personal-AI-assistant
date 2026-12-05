@@ -405,6 +405,11 @@ def main(argv: list[str] | None = None) -> int:
         version=f"{__display_name__} v{__version__}",
     )
     parser.add_argument(
+        "--show",
+        action="store_true",
+        help="Force main window to be shown on startup (overriding start_minimized).",
+    )
+    parser.add_argument(
         "-v",
         "--verbose",
         action="store_true",
@@ -419,6 +424,8 @@ def main(argv: list[str] | None = None) -> int:
 
     # 2. Production Application Startup
     settings = get_settings()
+    if args.show and settings.start_minimized:
+        settings = settings.model_copy(update={"start_minimized": False})
     log_level = "DEBUG" if args.verbose else settings.logging.level
 
     # Initialize logging subsystem with persistent disk file

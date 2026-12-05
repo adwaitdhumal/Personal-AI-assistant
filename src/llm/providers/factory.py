@@ -29,8 +29,9 @@ def create_llm_provider(settings: LLMSettings) -> LLMProvider:
     provider_name = (settings.provider or "").strip().lower()
 
     if provider_name == "openai":
+        api_key = settings.api_key or os.getenv("OPENAI_API_KEY", "")
         return OpenAIProvider(
-            api_key=settings.api_key,
+            api_key=api_key,
             model=settings.model or "gpt-4o-mini",
             base_url=settings.base_url,
             timeout=settings.timeout,

@@ -86,6 +86,17 @@ def get_config_dir() -> Path:
     return get_app_data_dir() / "config"
 
 
+def get_default_config_path() -> Path:
+    """Return the canonical path to the user's persistent JSON settings file.
+
+    Supports override via ``SETTINGS_FILE`` environment variable for test isolation.
+    """
+    custom = os.environ.get("SETTINGS_FILE")
+    if custom:
+        return Path(custom)
+    return get_config_dir() / "settings.json"
+
+
 def get_default_database_path() -> Path:
     """Return the canonical path to the user's persistent SQLite memory database."""
     return get_data_dir() / "memory.db"

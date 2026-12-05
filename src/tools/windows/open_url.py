@@ -30,8 +30,9 @@ class OpenUrlTool(BaseTool):
     @property
     def description(self) -> str:
         return (
-            "Open a validated, safe web URL in the default browser. "
-            "Only http and https schemes are permitted."
+            "Open a validated web URL or website in the default browser (e.g. 'https://github.com', 'https://youtube.com'). "
+            "Use this ONLY when the user explicitly requests to visit a website or web link in the browser. "
+            "Do NOT use open_url to launch desktop applications like Spotify, Discord, Chrome, or VS Code."
         )
 
     @property

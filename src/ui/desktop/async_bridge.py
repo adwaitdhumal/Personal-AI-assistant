@@ -120,6 +120,13 @@ class AsyncBridge:
             except Exception:
                 pass
             self._poll_id = None
+        self._root = None
+
+        while not self._ui_queue.empty():
+            try:
+                self._ui_queue.get_nowait()
+            except queue.Empty:
+                break
 
         for task in list(self._tasks):
             if not task.done():
@@ -132,6 +139,8 @@ class AsyncBridge:
 
     def call_on_ui(self, callback: Callable[..., Any], *args: Any, **kwargs: Any) -> None:
         """Safely schedule a callback to run on the Tk main thread."""
+        if not self._running:
+            return
         self._ui_queue.put((callback, args, kwargs))
         if self._root:
             try:
